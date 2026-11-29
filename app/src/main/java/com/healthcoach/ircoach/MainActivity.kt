@@ -30,6 +30,8 @@ import com.healthcoach.ircoach.ui.CoachColors
 import com.healthcoach.ircoach.ui.CoachTheme
 import com.healthcoach.ircoach.ui.ProgressScreen
 import com.healthcoach.ircoach.ui.SettingsScreen
+import com.healthcoach.ircoach.ui.TodayScreen
+import com.healthcoach.ircoach.ui.TodayViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
 
 class MainActivity : ComponentActivity() {
@@ -38,10 +40,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         Reminders.createChannel(this)
         Reminders.scheduleAll(this)
-        val startTab = if (!Settings(this).setupDone) 2 else 0
+        val startTab = if (!Settings(this).setupDone) 3 else 0
         setContent {
             CoachTheme {
                 val vm: ChatViewModel = viewModel()
+                val todayVm: TodayViewModel = viewModel()
                 var tab by rememberSaveable { mutableIntStateOf(startTab) }
                 val navColors = NavigationBarItemDefaults.colors(
                     selectedIconColor = CoachColors.Green,
@@ -58,7 +61,8 @@ class MainActivity : ComponentActivity() {
                             NavigationBar(containerColor = Color.White, tonalElevation = 0.dp) {
                                 NavigationBarItem(tab == 0, { tab = 0 }, { Icon(painterResource(R.drawable.ic_chat), null) }, label = { Text("Coach") }, colors = navColors)
                                 NavigationBarItem(tab == 1, { tab = 1 }, { Icon(painterResource(R.drawable.ic_chart), null) }, label = { Text("Progress") }, colors = navColors)
-                                NavigationBarItem(tab == 2, { tab = 2 }, { Icon(painterResource(R.drawable.ic_settings), null) }, label = { Text("Settings") }, colors = navColors)
+                                NavigationBarItem(tab == 2, { tab = 2 }, { Icon(painterResource(R.drawable.ic_flame), null) }, label = { Text("Today") }, colors = navColors)
+                                NavigationBarItem(tab == 3, { tab = 3 }, { Icon(painterResource(R.drawable.ic_settings), null) }, label = { Text("Settings") }, colors = navColors)
                             }
                         }
                     },
@@ -67,6 +71,7 @@ class MainActivity : ComponentActivity() {
                     when (tab) {
                         0 -> ChatScreen(vm, m)
                         1 -> ProgressScreen(vm, m)
+                        2 -> TodayScreen(todayVm, Settings(this@MainActivity).deviceSync, m)
                         else -> SettingsScreen(m, onSaved = { Reminders.scheduleAll(this@MainActivity); tab = 0 })
                     }
                 }

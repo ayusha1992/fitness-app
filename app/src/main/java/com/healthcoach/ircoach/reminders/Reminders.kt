@@ -30,11 +30,27 @@ object Reminders {
     private const val EXTRA_KIND = "kind"
 
     /** (kind, "HH:mm") for every daily reminder. kind is "weight" or a meal name. */
-    private fun all(s: Settings) = listOf("weight" to s.weightTime) + s.mealReminders()
+    private fun all(s: Settings): List<Pair<String, String>> =
+        listOf("weight" to s.weightTime) + s.mealReminders() + listOf("motivation" to "17:30", "mood" to s.moodTime) +
+            (if (s.hydrationReminders) HYDRATION_TIMES.map { "hydration" to it } else emptyList())
+
+    private val HYDRATION_TIMES = listOf("10:30", "12:30", "15:00", "17:00", "19:00")
+    private const val ACTION_WATER = "com.healthcoach.ircoach.ADD_WATER"
 
     fun scheduleAll(ctx: Context) {
         val s = Settings(ctx)
-        all(s).forEachIndexed { i, (kind, time) -> schedule(ctx, i, kind, time) }
+        // Cancel stale hydration alarms when the user turns them off (request codes are positional).
+        val items = all(s)
+        items.forEachIndexed { i, (kind, time) -> schedule(ctx, i, kind, time) }
+        for (i in items.size until items.size + HYDRATION_TIMES.size) cancel(ctx, i)
+    }
+
+    private fun cancel(ctx: Context, requestCode: Int) {
+        val pi = PendingIntent.getBroadcast(
+            ctx, requestCode, Intent(ctx, ReminderReceiver::class.java),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        ) ?: return
+        ctx.getSystemService(AlarmManager::class.java).cancel(pi)
     }
 
     private fun schedule(ctx: Context, requestCode: Int, kind: String, hhmm: String) {
@@ -55,11 +71,11 @@ object Reminders {
 
     fun createChannel(ctx: Context) {
         val ch = NotificationChannel(CHANNEL, "Daily check-ins", NotificationManager.IMPORTANCE_HIGH)
-        ch.description = "Weigh-in and meal photo reminders"
+        ch.description = "Weigh-in, meal, water, mood and motivation check-ins"
         ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
     }
 
-    fun notify(ctx: Context, id: Int, text: String) {
+    fun notify(ctx: Context, id: Int, text: String, waterAction: Boolean = false) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
@@ -76,8 +92,23 @@ object Reminders {
             .setStyle(NotificationCompat.BigTextStyle().bigText(plain))
             .setContentIntent(open)
             .setAutoCancel(true)
+            .apply {
+                if (waterAction) addAction(
+                    0, "+250 ml",
+                    PendingIntent.getBroadcast(
+                        ctx, 77, Intent(ctx, WaterReceiver::class.java).setAction(ACTION_WATER),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    ),
+                )
+            }
             .build()
         NotificationManagerCompat.from(ctx).notify(id, n)
+    }
+
+    /** Pull today's device data; best effort (background reads need the app to be allowed to read in background). */
+    private suspend fun syncDevice(ctx: Context, engine: CoachEngine) {
+        val r = com.healthcoach.ircoach.health.HealthSync(ctx).syncToday()
+        r.weightKg?.let { engine.onDeviceWeight(it) }
     }
 
     class ReminderReceiver : BroadcastReceiver() {
@@ -87,13 +118,35 @@ object Reminders {
             CoroutineScope(Dispatchers.IO).launch {
                 try {
                     val engine = CoachEngine(ctx.applicationContext)
-                    val text = if (kind == "weight") engine.weightReminder() else engine.mealReminder(kind)
-                    if (text != null) notify(ctx, kind.hashCode(), text)
+                    if (Settings(ctx).deviceSync) runCatching { syncDevice(ctx, engine) }
+                    val text = when (kind) {
+                        "weight" -> engine.weightReminder()
+                        "hydration" -> engine.hydrationNudge()
+                        "mood" -> engine.moodCheckin()
+                        "motivation" -> engine.motivationNudge()
+                        else -> engine.mealReminder(kind)?.let { r -> engine.nextMealNudge()?.let { n -> "$r\n$n" } ?: r }
+                    }
+                    if (text != null) notify(ctx, kind.hashCode(), text, waterAction = kind == "hydration")
                     MainActivity.refresh.tryEmit(Unit)
                 } finally {
                     scheduleAll(ctx) // queue tomorrow's alarm
                     pending.finish()
                 }
+            }
+        }
+    }
+
+    /** Adds a glass of water from the notification button without opening the app. */
+    class WaterReceiver : BroadcastReceiver() {
+        override fun onReceive(ctx: Context, intent: Intent) {
+            if (intent.action != ACTION_WATER) return
+            val pending = goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    CoachEngine(ctx.applicationContext).addWaterSilently(250)
+                    NotificationManagerCompat.from(ctx).cancel("hydration".hashCode())
+                    MainActivity.refresh.tryEmit(Unit)
+                } finally { pending.finish() }
             }
         }
     }

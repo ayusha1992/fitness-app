@@ -18,8 +18,8 @@ android {
         applicationId = "com.healthcoach.ircoach"
         minSdk = 28
         targetSdk = 36
-        versionCode = 4
-        versionName = "3.0"
+        versionCode = 5
+        versionName = "3.1"
         // URL of the Cloudflare relay that holds the shared Gemini key (not a secret). Override with -PrelayUrl=...
         val relayUrl = (project.findProperty("relayUrl") as String?) ?: ""
         buildConfigField("String", "RELAY_URL", "\"$relayUrl\"")
@@ -56,6 +56,7 @@ android {
 }
 
 dependencies {
+    implementation("androidx.health.connect:connect-client:1.1.0")
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")

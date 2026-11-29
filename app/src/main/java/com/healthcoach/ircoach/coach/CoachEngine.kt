@@ -4,6 +4,7 @@ import android.content.Context
 import com.healthcoach.ircoach.BuildConfig
 import com.healthcoach.ircoach.data.Db
 import com.healthcoach.ircoach.data.FoodItem
+import com.healthcoach.ircoach.data.Nutrients
 import com.healthcoach.ircoach.data.Settings
 import org.json.JSONException
 import org.json.JSONObject
@@ -21,6 +22,7 @@ import java.util.Locale
 class CoachEngine(private val ctx: Context) {
     private val db = Db.get(ctx)
     private val settings = Settings(ctx)
+    private val today = TodayRepo(ctx)
     private val lock = Any()
 
     private val programDocs: String by lazy {
@@ -30,7 +32,12 @@ class CoachEngine(private val ctx: Context) {
     // ---------- inbound ----------
     fun onText(text: String) = synchronized(lock) {
         db.addMessage("user", text)
+        // Safety first: crisis / disordered-eating language never goes to the model or the weight parser.
+        if (Mind.isCrisis(text)) { db.addMessage("assistant", Mind.CRISIS_REPLY); return@synchronized }
+        if (Mind.isDisorderedEating(text)) { db.addMessage("assistant", Mind.DISORDERED_REPLY); return@synchronized }
         val mode = db.getState(KEY_MODE, MODE_IDLE)
+        if (mode == MODE_MOOD && handleMood(text)) return@synchronized
+        WaterParser.parse(text)?.let { logWater(it); return@synchronized }
         if (mode == MODE_WEIGHT_FOLLOWUP && handleFollowup(text)) return@synchronized
         val kg = WeightParser.parse(text, expecting = mode == MODE_AWAITING_WEIGHT)
         if (kg != null) {
@@ -73,15 +80,15 @@ class CoachEngine(private val ctx: Context) {
             val today = LocalDate.now()
             val mealType = a.getString("meal_type")
             val kcal = a.optInt("total_calories", items.sumOf { it.calories })
-            db.addMeal(today, mealType, items, kcal, a.getString("health_rating"), a.toString())
+            val nutrients = Nutrients(
+                a.optDouble("protein_g", 0.0), a.optDouble("carbs_g", 0.0), a.optDouble("fat_g", 0.0), a.optDouble("fibre_g", 0.0),
+            )
+            db.addMeal(today, mealType, items, kcal, a.getString("health_rating"), a.toString(), nutrients)
 
-            val total = db.mealsOn(today).sumOf { it.calories }
-            val target = settings.calorieTarget
-            var tally = "\n\n📊 Today so far: ~$total kcal"
-            if (target != null) {
-                val left = target - total
-                tally += " of $target" + if (left > 0) " ($left left)" else " (target reached)"
-            }
+            val st = this.today.state()
+            val e = st.eaten
+            val tally = "\n\n📊 Today so far: ~${st.eatenKcal} of ${st.targets.kcal} kcal · protein ${e.proteinG.toInt()}/${st.targets.proteinG} g · " +
+                "fibre ${e.fibreG.toInt()}/${st.targets.fibreG} g\n" + Nutrition.remainingText(st.remaining) + "\n" + st.next.text
             val summary = items.joinToString { "${it.name} (${it.portion}, ~${it.calories} kcal)" }
             db.addMessage(
                 "user", caption.ifBlank { "📷" },
@@ -97,6 +104,7 @@ class CoachEngine(private val ctx: Context) {
 
     /** Quick-reply buttons to show under the chat, if a checklist question is pending. */
     fun pendingOptions(): List<String> = synchronized(lock) {
+        if (db.getState(KEY_MODE, MODE_IDLE) == MODE_MOOD) return Mind.MOOD_LABELS + "Skip"
         if (db.getState(KEY_MODE, MODE_IDLE) != MODE_WEIGHT_FOLLOWUP) return emptyList()
         val idx = db.getState(KEY_Q, "0").toIntOrNull() ?: 0
         val q = WeightCheck.QUESTIONS.getOrNull(idx) ?: return emptyList()
@@ -117,6 +125,73 @@ class CoachEngine(private val ctx: Context) {
         val body = Prompts.mealReminder(meal)
         db.addMessage("assistant", body)
         body
+    }
+
+    // ---------- water, mood (offline) ----------
+    fun logWater(ml: Int) = synchronized(lock) {
+        val d = LocalDate.now()
+        db.addWater(d, ml)
+        db.addMessage("assistant", "+$ml ml logged. " + today.state().hydrationNote)
+    }
+
+    /** Quick-add from the Today screen / notification. No chat message is written. */
+    fun addWaterSilently(ml: Int) = synchronized(lock) { db.addWater(LocalDate.now(), ml) }
+
+    fun undoWater() = synchronized(lock) { db.undoWater(LocalDate.now()) }
+
+    fun logMood(score: Int, note: String = "") = synchronized(lock) {
+        db.addMood(score, note)
+        db.setState(KEY_MODE, MODE_IDLE)
+        val avg = db.recentMoods(7).map { it.score }.average()
+        db.addMessage("assistant", Mind.moodReply(score, avg, LocalDate.now().dayOfYear))
+    }
+
+    private fun handleMood(text: String): Boolean {
+        val t = text.trim()
+        if (t.equals("skip", true)) { db.setState(KEY_MODE, MODE_IDLE); db.addMessage("assistant", "No problem. I'm here whenever you want to talk. 💛"); return true }
+        val idx = Mind.MOOD_LABELS.indexOfFirst { it.equals(t, true) }
+        if (idx < 0) return false // free text: fall through to normal chat
+        logMood(idx + 1)
+        return true
+    }
+
+    fun moodCheckin(): String? = synchronized(lock) {
+        if (db.recentMoods(1).lastOrNull()?.ts?.startsWith(LocalDate.now().toString()) == true) return null
+        db.setState(KEY_MODE, MODE_MOOD)
+        db.addMessage("assistant", Prompts.MOOD_CHECKIN)
+        Prompts.MOOD_CHECKIN
+    }
+
+    /** Hydration nudge text if the user is behind pace and hasn't drunk in the last 90 min; null otherwise. */
+    fun hydrationNudge(): String? = synchronized(lock) {
+        val now = java.time.LocalDateTime.now()
+        val st = today.state(now)
+        val pace = Nutrition.hydrationPace(st.targets.waterMl, now.toLocalTime())
+        if (st.waterMl >= pace || st.waterMl >= st.targets.waterMl) return null
+        val last = db.lastWaterTime(now.toLocalDate())?.let { java.time.LocalTime.parse(it) }
+        if (last != null && last.plusMinutes(90).isAfter(now.toLocalTime())) return null
+        st.hydrationNote.also { db.addMessage("assistant", it) }
+    }
+
+    /** Evening motivation covering what's left to hit today's goals. */
+    fun motivationNudge(): String? = synchronized(lock) {
+        val st = today.state()
+        val gap = Mind.gapNudge(st.progress)
+        (st.motivation + if (gap.isNotEmpty()) "\n$gap" else "").also { db.addMessage("assistant", it) }
+    }
+
+    /** Heads-up before the next planned meal: what's left and what to eat. Null if nothing useful to say. */
+    fun nextMealNudge(): String? = synchronized(lock) {
+        val st = today.state()
+        if (st.next.slot == "none") return null
+        (Nutrition.remainingText(st.remaining) + "\n" + st.next.text).also { db.addMessage("assistant", it) }
+    }
+
+    /** A weight read from a connected smart scale/watch. Used only if today's weigh-in is still missing. */
+    fun onDeviceWeight(kg: Double) = synchronized(lock) {
+        if (kg !in 25.0..300.0 || db.weightOn(LocalDate.now()) != null) return@synchronized
+        db.addMessage("assistant", "⚖️ I picked up ${"%.1f".format(kg)} kg from your connected device, so no need to type it.")
+        handleWeight(kg)
     }
 
     // ---------- weight (offline) ----------
@@ -220,19 +295,26 @@ class CoachEngine(private val ctx: Context) {
             if (weights.isEmpty()) "No weights logged yet."
             else "Recent weights (kg): " + weights.joinToString { "${it.first}: ${it.second}" }
         )
-        val meals = db.mealsOn(now.toLocalDate())
+        val st = today.state(now)
+        val meals = st.meals
         if (meals.isEmpty()) append("\nNo meals logged today yet.")
         else {
             append("\nMeals logged today:")
             meals.forEach { m -> append("\n- ${m.time} ${m.mealType}: ${m.items.joinToString { it.name }} (~${m.calories} kcal, ${m.healthRating})") }
             append("\nTotal today: ~${meals.sumOf { it.calories }} kcal")
         }
+        val t = st.targets
+        append("\nTargets today: ${t.kcal} kcal, protein ${t.proteinG} g, fibre ${t.fibreG} g, water ${t.waterMl} ml.")
+        append("\nEaten: protein ${st.eaten.proteinG.toInt()} g, carbs ${st.eaten.carbsG.toInt()} g, fat ${st.eaten.fatG.toInt()} g, fibre ${st.eaten.fibreG.toInt()} g. Water: ${st.waterMl} ml.")
+        append("\n").append(Nutrition.remainingText(st.remaining))
+        if (st.next.slot != "none") append("\nSuggested next meal: ").append(st.next.text.replace("\n", " "))
+        st.activity?.let { append("\nFrom their fitness device: ${it.steps} steps, ${it.activeKcal} active kcal, ${it.workoutMinutes} min exercise, sleep ${it.sleepMinutes / 60}h${it.sleepMinutes % 60}m.") }
+        db.recentMoods(5).takeIf { it.isNotEmpty() }?.let { append("\nRecent mood check-ins (1 low - 5 great): " + it.joinToString { m -> "${m.ts.take(10)}: ${m.score}" }) }
         val yday = db.mealsOn(now.toLocalDate().minusDays(1))
         if (yday.isNotEmpty()) {
             append("\nYesterday's meals: ")
             append(yday.joinToString("; ") { m -> "${m.time} ${m.mealType}: ${m.items.joinToString { it.name }}" })
         }
-        settings.calorieTarget?.let { append("\nDaily calorie target: $it kcal.") }
         if (event != null) append("\nEVENT: ").append(event)
         append("\n</context>")
     }
@@ -245,5 +327,6 @@ class CoachEngine(private val ctx: Context) {
         const val MODE_IDLE = "idle"
         const val MODE_AWAITING_WEIGHT = "awaiting_weight"
         const val MODE_WEIGHT_FOLLOWUP = "weight_followup"
+        const val MODE_MOOD = "mood"
     }
 }

@@ -73,6 +73,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.healthcoach.ircoach.R
 import com.healthcoach.ircoach.data.Settings
+import com.healthcoach.ircoach.health.HealthSync
+import androidx.compose.material3.Switch
 import java.time.LocalTime
 
 @Composable
@@ -207,6 +209,17 @@ fun SettingsScreen(modifier: Modifier = Modifier, onSaved: () -> Unit) {
     var lunch by remember { mutableStateOf(s.lunchTime) }
     var dinner by remember { mutableStateOf(s.dinnerTime) }
     var target by remember { mutableStateOf(s.calorieTarget?.toString() ?: "") }
+    var protein by remember { mutableStateOf(s.proteinTarget?.toString() ?: "") }
+    var water by remember { mutableStateOf(s.waterTarget?.toString() ?: "") }
+    var hydrationOn by remember { mutableStateOf(s.hydrationReminders) }
+    var moodTime by remember { mutableStateOf(s.moodTime) }
+    var deviceSync by remember { mutableStateOf(s.deviceSync) }
+    val hc = remember { HealthSync(ctx) }
+    val hcStatus = remember { hc.status() }
+    val hcPerm = rememberLauncherForActivityResult(HealthSync.permissionContract()) { granted ->
+        deviceSync = granted.containsAll(HealthSync.PERMISSIONS)
+        s.deviceSync = deviceSync
+    }
     var profile by remember { mutableStateOf(s.profile) }
     var notes by remember { mutableStateOf(s.courseNotes) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -254,12 +267,57 @@ fun SettingsScreen(modifier: Modifier = Modifier, onSaved: () -> Unit) {
                 )
             }
 
+            SectionCard(R.drawable.ic_flame, "Daily goals", "Leave blank and I'll work them out from your weight") {
+                OutlinedTextField(
+                    protein, { protein = it.filter(Char::isDigit) }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Protein goal (optional)") }, suffix = { Text("g") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    shape = FieldShape, colors = fieldColors(),
+                )
+                OutlinedTextField(
+                    water, { water = it.filter(Char::isDigit) }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Water goal (optional)") }, suffix = { Text("ml") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    shape = FieldShape, colors = fieldColors(),
+                )
+                Text(
+                    "Calories never go below 1200. Carbs, fat and fibre goals are derived automatically.",
+                    style = MaterialTheme.typography.bodySmall, color = CoachColors.InkMuted,
+                )
+            }
+
+            SectionCard(R.drawable.ic_scale, "Fitness devices", "Steps, workouts, sleep and weight via Health Connect") {
+                when {
+                    hcStatus == HealthSync.Status.UNAVAILABLE ->
+                        Text("Health Connect isn't available on this phone.", color = CoachColors.InkMuted)
+                    hcStatus == HealthSync.Status.NEEDS_INSTALL -> ActionRow("Install or update Health Connect", "Open") {
+                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.apps.healthdata")))
+                    }
+                    deviceSync -> {
+                        StatusRow("Connected. Targets adjust on workout days.")
+                        ActionRow("Change what I can read", "Manage") { hcPerm.launch(HealthSync.PERMISSIONS) }
+                        TextButton(onClick = { deviceSync = false; s.deviceSync = false }) { Text("Turn off", color = CoachColors.InkMuted) }
+                    }
+                    else -> ActionRow("Connect your watch / band / scale", "Connect") { hcPerm.launch(HealthSync.PERMISSIONS) }
+                }
+                Text(
+                    "Works with Fitbit, Garmin, Samsung, Oura, Withings, Google Fit and anything that writes to Health Connect. " +
+                        "Read-only; stays on this phone.",
+                    style = MaterialTheme.typography.bodySmall, color = CoachColors.InkMuted,
+                )
+            }
+
             SectionCard(R.drawable.ic_bell, "Reminders", "Gentle nudges at the times you choose") {
                 Column {
                     TimeRow(R.drawable.ic_scale, "Weigh-in", weightTime) { weightTime = it }
                     TimeRow(R.drawable.ic_breakfast, "Breakfast", breakfast) { breakfast = it }
                     TimeRow(R.drawable.ic_lunch, "Lunch", lunch) { lunch = it }
                     TimeRow(R.drawable.ic_dinner, "Dinner", dinner) { dinner = it }
+                    TimeRow(R.drawable.ic_sparkle, "Mood check-in", moodTime) { moodTime = it }
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Water reminders", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = CoachColors.Ink)
+                        Switch(hydrationOn, { hydrationOn = it })
+                    }
                 }
                 if (needsNotif) ActionRow("Allow reminder notifications", "Allow") {
                     notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -349,14 +407,17 @@ fun SettingsScreen(modifier: Modifier = Modifier, onSaved: () -> Unit) {
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = CoachColors.Green, contentColor = Color.White),
                         onClick = {
-                            val times = listOf(weightTime, breakfast, lunch, dinner).map { it.trim() }
+                            val times = listOf(weightTime, breakfast, lunch, dinner, moodTime).map { it.trim() }
                             val bad = times.firstOrNull { t -> runCatching { LocalTime.parse(t) }.isFailure }
                             when {
                                 bad != null -> problem = "\"$bad\" isn't a valid time. Use HH:mm, e.g. 09:00."
+                                (target.toIntOrNull() ?: 1200) < 1200 -> problem = "For safety the calorie target can't be under 1200 kcal. Please talk to a doctor for a lower plan."
                                 else -> {
                                     if (apiKey.isNotBlank()) s.apiKey = apiKey
                                     s.model = model
-                                    s.weightTime = times[0]; s.breakfastTime = times[1]; s.lunchTime = times[2]; s.dinnerTime = times[3]
+                                    s.weightTime = times[0]; s.breakfastTime = times[1]; s.lunchTime = times[2]; s.dinnerTime = times[3]; s.moodTime = times[4]
+                                    s.proteinTarget = protein.toIntOrNull(); s.waterTarget = water.toIntOrNull()
+                                    s.hydrationReminders = hydrationOn
                                     s.calorieTarget = target.toIntOrNull()
                                     s.profile = profile
                                     s.courseNotes = notes

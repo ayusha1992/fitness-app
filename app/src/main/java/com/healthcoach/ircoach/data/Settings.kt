@@ -43,6 +43,29 @@ class Settings(ctx: Context) {
         get() = prefs.getInt("calorie_target", 0).takeIf { it > 0 }
         set(v) = prefs.edit().putInt("calorie_target", v ?: 0).apply()
 
+    /** Explicit protein goal in grams; 0/blank means derive from body weight. */
+    var proteinTarget: Int?
+        get() = prefs.getInt("protein_target", 0).takeIf { it > 0 }
+        set(v) = prefs.edit().putInt("protein_target", v ?: 0).apply()
+
+    /** Explicit water goal in ml; blank means derive from body weight. */
+    var waterTarget: Int?
+        get() = prefs.getInt("water_target", 0).takeIf { it > 0 }
+        set(v) = prefs.edit().putInt("water_target", v ?: 0).apply()
+
+    var hydrationReminders: Boolean
+        get() = prefs.getBoolean("hydration_reminders", true)
+        set(v) = prefs.edit().putBoolean("hydration_reminders", v).apply()
+
+    var moodTime: String
+        get() = prefs.getString("mood_time", "20:30")!!
+        set(v) = prefs.edit().putString("mood_time", v).apply()
+
+    /** User opted in to reading steps/sleep/etc. from Health Connect. */
+    var deviceSync: Boolean
+        get() = prefs.getBoolean("device_sync", false)
+        set(v) = prefs.edit().putBoolean("device_sync", v).apply()
+
     var profile: String
         get() = prefs.getString("profile", DEFAULT_PROFILE)!!
         set(v) = prefs.edit().putString("profile", v).apply()
