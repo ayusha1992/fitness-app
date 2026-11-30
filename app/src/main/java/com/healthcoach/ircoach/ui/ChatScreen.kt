@@ -1,6 +1,15 @@
 package com.healthcoach.ircoach.ui
 
+import android.app.Activity
+import android.content.Intent
 import android.net.Uri
+import android.speech.RecognizerIntent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.painter.Painter
+import java.util.Locale
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -95,6 +104,8 @@ fun ChatScreen(vm: ChatViewModel, modifier: Modifier = Modifier) {
     val busy by vm.busy.collectAsState()
     val error by vm.error.collectAsState()
     val options by vm.options.collectAsState()
+    val speaking by vm.speaking.collectAsState()
+    val voiceOn by vm.voiceOn.collectAsState()
     var input by rememberSaveable { mutableStateOf("") }
     val ctx = LocalContext.current
     var cameraUri by remember { mutableStateOf<Uri?>(null) }
@@ -112,6 +123,23 @@ fun ChatScreen(vm: ChatViewModel, modifier: Modifier = Modifier) {
         if (uri != null) { vm.sendReport(uri, input); input = "" }
     }
 
+    var micError by remember { mutableStateOf<String?>(null) }
+    val listen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            val said = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (!said.isNullOrBlank()) vm.send(said)
+        }
+    }
+    val startListening = {
+        vm.stopTalking()
+        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to your coach")
+        }
+        runCatching { listen.launch(i) }.onFailure { micError = "Voice input isn't available on this phone (no speech service found)." }
+    }
+
     val launchCamera = {
         val dir = File(ctx.cacheDir, "camera").apply { mkdirs() }
         val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", File(dir, "capture.jpg"))
@@ -124,7 +152,7 @@ fun ChatScreen(vm: ChatViewModel, modifier: Modifier = Modifier) {
     LaunchedEffect(itemCount) { if (itemCount > 0) listState.animateScrollToItem(itemCount - 1) }
 
     Column(modifier.fillMaxSize().background(Color.White).imePadding()) {
-        ChatHeader(busy)
+        ChatHeader(busy, speaking, voiceOn, onToggleVoice = vm::toggleVoice, onStop = vm::stopTalking)
         HorizontalDivider(color = CoachColors.Outline, thickness = 1.dp)
 
         if (messages.isEmpty() && !busy) {
@@ -175,6 +203,7 @@ fun ChatScreen(vm: ChatViewModel, modifier: Modifier = Modifier) {
             RoundAction(R.drawable.ic_book, "Upload test report (PDF or photo)", enabled = !busy) {
                 pickReport.launch(arrayOf("application/pdf", "image/*"))
             }
+            RoundAction(R.drawable.ic_mic, "Speak to the coach", enabled = !busy) { startListening() }
             OutlinedTextField(
                 value = input,
                 onValueChange = { input = it },
@@ -206,6 +235,16 @@ fun ChatScreen(vm: ChatViewModel, modifier: Modifier = Modifier) {
         }
     }
 
+    micError?.let {
+        AlertDialog(
+            onDismissRequest = { micError = null },
+            containerColor = Color.White,
+            confirmButton = { TextButton(onClick = { micError = null }) { Text("OK", color = CoachColors.Green) } },
+            title = { Text("Voice input", color = CoachColors.Ink) },
+            text = { Text(it, color = CoachColors.InkMuted) },
+        )
+    }
+
     error?.let {
         AlertDialog(
             onDismissRequest = vm::clearError,
@@ -220,20 +259,64 @@ fun ChatScreen(vm: ChatViewModel, modifier: Modifier = Modifier) {
     }
 }
 
+/** The coach's photo. While she speaks, a soft ring pulses and the photo "breathes". */
 @Composable
-private fun ChatHeader(busy: Boolean) {
+fun CoachPhoto(size: Dp, speaking: Boolean) {
+    val t = rememberInfiniteTransition(label = "talk")
+    val pulse by t.animateFloat(
+        0f, 1f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse",
+    )
+    val breathe by t.animateFloat(
+        1f, 1.045f, infiniteRepeatable(tween(420, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "breathe",
+    )
+    Box(Modifier.size(size + 16.dp), contentAlignment = Alignment.Center) {
+        if (speaking) {
+            Box(
+                Modifier.size(size + 16.dp).scale(0.9f + 0.1f * pulse).alpha(0.25f + 0.35f * (1f - pulse))
+                    .clip(CircleShape).background(CoachColors.Green),
+            )
+        }
+        Box(
+            Modifier.size(size + 6.dp).clip(CircleShape).background(if (speaking) CoachColors.Green else CoachColors.Outline),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painterResource(R.drawable.coach_photo), contentDescription = "Your coach",
+                modifier = Modifier.size(size).clip(CircleShape).scale(if (speaking) breathe else 1f),
+                contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChatHeader(busy: Boolean, speaking: Boolean, voiceOn: Boolean, onToggleVoice: () -> Unit, onStop: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Image(painterResource(R.drawable.ill_coach_avatar), contentDescription = null, modifier = Modifier.size(40.dp))
+        CoachPhoto(52.dp, speaking)
         Spacer(Modifier.width(12.dp))
-        Column {
+        Column(Modifier.weight(1f)) {
             Text("Coach", style = MaterialTheme.typography.titleMedium, color = CoachColors.GreenDark)
             Text(
-                if (busy) "Typing…" else "Your IR health coach",
+                when { speaking -> "Speaking…"; busy -> "Thinking…"; else -> "Your IR health coach" },
                 style = MaterialTheme.typography.bodySmall,
-                color = if (busy) CoachColors.Green else CoachColors.InkMuted,
+                color = if (speaking || busy) CoachColors.Green else CoachColors.InkMuted,
+            )
+        }
+        if (speaking) TextButton(onClick = onStop) { Text("Stop", color = CoachColors.InkMuted) }
+        FilledIconButton(
+            onClick = onToggleVoice,
+            modifier = Modifier.size(44.dp),
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = if (voiceOn) CoachColors.Green else CoachColors.Mint,
+                contentColor = if (voiceOn) Color.White else CoachColors.Green,
+            ),
+        ) {
+            Icon(
+                painterResource(if (voiceOn) R.drawable.ic_volume_on else R.drawable.ic_volume_off),
+                contentDescription = if (voiceOn) "Turn coach voice off" else "Turn coach voice on",
             )
         }
     }
@@ -281,7 +364,7 @@ private fun EmptyState(modifier: Modifier, onWeight: () -> Unit, onMeal: () -> U
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Image(painterResource(R.drawable.ill_chat_empty), contentDescription = null, modifier = Modifier.size(width = 240.dp, height = 180.dp))
+        CoachPhoto(140.dp, false)
         Spacer(Modifier.height(12.dp))
         Text("Hi! I'm your IR coach 🌿", style = MaterialTheme.typography.titleLarge, color = CoachColors.GreenDark, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
@@ -339,7 +422,7 @@ private fun DaySeparator(day: LocalDate?) {
 @Composable
 private fun TypingBubble() {
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
-        Image(painterResource(R.drawable.ill_coach_avatar), contentDescription = null, modifier = Modifier.size(28.dp))
+        Image(painterResource(R.drawable.coach_photo), contentDescription = null, modifier = Modifier.size(28.dp).clip(CircleShape), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
         Spacer(Modifier.width(8.dp))
         val transition = rememberInfiniteTransition(label = "typing")
         Row(
@@ -379,7 +462,7 @@ private fun Bubble(m: ChatMessage, showAvatar: Boolean, topGap: Dp) {
         verticalAlignment = Alignment.Top,
     ) {
         if (!mine) {
-            if (showAvatar) Image(painterResource(R.drawable.ill_coach_avatar), contentDescription = null, modifier = Modifier.size(28.dp))
+            if (showAvatar) Image(painterResource(R.drawable.coach_photo), contentDescription = null, modifier = Modifier.size(28.dp).clip(CircleShape), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
             else Spacer(Modifier.size(28.dp))
             Spacer(Modifier.width(8.dp))
         }

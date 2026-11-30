@@ -81,6 +81,11 @@ class Settings(ctx: Context) {
         get() = prefs.getBoolean("device_sync", false)
         set(v) = prefs.edit().putBoolean("device_sync", v).apply()
 
+    /** Coach speaks her replies aloud. */
+    var voiceReplies: Boolean
+        get() = prefs.getBoolean("voice_replies", true)
+        set(v) = prefs.edit().putBoolean("voice_replies", v).apply()
+
     var profile: String
         get() = prefs.getString("profile", DEFAULT_PROFILE)!!
         set(v) = prefs.edit().putString("profile", v).apply()

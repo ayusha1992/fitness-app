@@ -24,6 +24,22 @@ import java.time.LocalDate
 class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val db = Db.get(app)
     private val engine = CoachEngine(app)
+    private val settings = com.healthcoach.ircoach.data.Settings(app)
+    private val voice = Voice(app)
+    /** True while the coach is talking; drives the avatar animation. */
+    val speaking: StateFlow<Boolean> = voice.speaking
+    private val _voiceOn = MutableStateFlow(settings.voiceReplies)
+    val voiceOn: StateFlow<Boolean> = _voiceOn
+
+    fun toggleVoice() {
+        _voiceOn.value = !_voiceOn.value
+        settings.voiceReplies = _voiceOn.value
+        if (!_voiceOn.value) voice.stop()
+    }
+    fun stopTalking() = voice.stop()
+    fun speakLast() { _messages.value.lastOrNull { it.role == "assistant" }?.let { voice.speak(it.text) } }
+
+    override fun onCleared() { voice.shutdown() }
 
     private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
     val messages: StateFlow<List<ChatMessage>> = _messages
@@ -43,7 +59,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { MainActivity.refresh.collect { reload() } }
     }
 
-    fun reload() {
+    fun reload() =
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 _messages.value = db.allMessages()
@@ -51,7 +67,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 _options.value = engine.pendingOptions()
             }
         }
-    }
 
     fun clearError() { _error.value = null }
 
@@ -115,6 +130,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private fun run(block: () -> Unit) {
         if (_busy.value) return
         _busy.value = true
+        voice.stop()
+        val lastId = _messages.value.lastOrNull()?.id
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) { block() }
@@ -124,7 +141,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 _error.value = "Something went wrong: ${e.message}"
             } finally {
                 _busy.value = false
-                reload()
+                reload().join()
+                if (_voiceOn.value) {
+                    val fresh = _messages.value.filter { it.id > (lastId ?: 0L) && it.role == "assistant" }
+                    if (fresh.isNotEmpty()) voice.speak(fresh.joinToString(". ") { it.text })
+                }
             }
         }
     }
