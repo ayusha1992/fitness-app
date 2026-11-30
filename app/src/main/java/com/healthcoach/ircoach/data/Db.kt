@@ -51,7 +51,7 @@ data class Activity(
 data class Mood(val ts: String, val score: Int, val note: String)
 
 /** Single on-device SQLite database. All calls are synchronous; call from Dispatchers.IO. */
-class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "coach.db", null, 2) {
+class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "coach.db", null, 3) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE weights (day TEXT PRIMARY KEY, kg REAL NOT NULL, logged_at TEXT NOT NULL)")
@@ -67,6 +67,7 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "coach.db", n
                 "text TEXT NOT NULL, model_text TEXT NOT NULL, image_path TEXT)"
         )
         db.execSQL("CREATE TABLE state (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        createV3Tables(db)
     }
 
     private fun createV2Tables(db: SQLiteDatabase) {
@@ -78,12 +79,18 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "coach.db", n
         )
     }
 
+    private fun createV3Tables(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE reports (id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, kind TEXT NOT NULL, summary TEXT NOT NULL, analysis TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE diet_plan (id INTEGER PRIMARY KEY CHECK (id = 1), created TEXT NOT NULL, plan TEXT NOT NULL)")
+    }
+
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             for (col in listOf("protein", "carbs", "fat", "fibre"))
                 db.execSQL("ALTER TABLE meals ADD COLUMN $col REAL NOT NULL DEFAULT 0")
             createV2Tables(db)
         }
+        if (oldVersion < 3) createV3Tables(db)
     }
 
     // ---- state ----
@@ -252,6 +259,29 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "coach.db", n
             if (it.moveToFirst()) Activity(day, it.getLong(0), it.getInt(1), it.getInt(2), if (it.isNull(3)) null else it.getInt(3), it.getInt(4))
             else null
         }
+
+    // ---- lab reports ----
+    fun addReport(kind: String, summary: String, analysisJson: String) {
+        writableDatabase.insert("reports", null, ContentValues().apply {
+            put("ts", LocalDateTime.now().withNano(0).toString()); put("kind", kind); put("summary", summary); put("analysis", analysisJson)
+        })
+    }
+
+    /** (date, kind, summary) of the most recent reports, oldest first. */
+    fun recentReports(n: Int = 5): List<Triple<String, String, String>> =
+        readableDatabase.rawQuery("SELECT ts, kind, summary FROM reports ORDER BY id DESC LIMIT $n", null).use { c ->
+            buildList { while (c.moveToNext()) add(Triple(c.getString(0).take(10), c.getString(1), c.getString(2))) }.reversed()
+        }
+
+    // ---- diet plan ----
+    fun saveDietPlan(json: String) {
+        writableDatabase.insertWithOnConflict("diet_plan", null, ContentValues().apply {
+            put("id", 1); put("created", LocalDateTime.now().withNano(0).toString()); put("plan", json)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun dietPlanJson(): String? =
+        readableDatabase.rawQuery("SELECT plan FROM diet_plan WHERE id = 1", null).use { if (it.moveToFirst()) it.getString(0) else null }
 
     companion object {
         @Volatile private var instance: Db? = null

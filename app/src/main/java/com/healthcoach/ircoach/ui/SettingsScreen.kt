@@ -198,7 +198,7 @@ private fun StatusRow(text: String) {
 }
 
 @Composable
-fun SettingsScreen(modifier: Modifier = Modifier, onSaved: () -> Unit) {
+fun SettingsScreen(modifier: Modifier = Modifier, onSaved: () -> Unit, onStartIntake: () -> Unit = {}) {
     val ctx = LocalContext.current
     val s = remember { Settings(ctx) }
     val hasKey = remember { s.apiKey.isNotBlank() }
@@ -338,6 +338,14 @@ fun SettingsScreen(modifier: Modifier = Modifier, onSaved: () -> Unit) {
                         Text("Paste meal plans or notes from your Wellness Atlas course. The coach follows these over its general guidelines.")
                     },
                     shape = FieldShape, colors = fieldColors(),
+                )
+            }
+
+            SectionCard(R.drawable.ic_person, "Health intake", "Symptoms, test reports and a personal diet chart") {
+                ActionRow("Answer a few questions, upload reports, get a diet chart", "Start") { onStartIntake() }
+                Text(
+                    "Test reports you upload are sent to Google Gemini to be read. Don't upload anything you aren't comfortable sharing.",
+                    style = MaterialTheme.typography.bodySmall, color = CoachColors.InkMuted,
                 )
             }
 

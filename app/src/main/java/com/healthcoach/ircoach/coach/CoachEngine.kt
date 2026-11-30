@@ -29,6 +29,10 @@ class CoachEngine(private val ctx: Context) {
         ctx.assets.open("program_guidelines.md").bufferedReader().use { it.readText() }
     }
 
+    private val whoDocs: String by lazy {
+        ctx.assets.open("who_reference.md").bufferedReader().use { it.readText() }
+    }
+
     // ---------- inbound ----------
     fun onText(text: String) = synchronized(lock) {
         db.addMessage("user", text)
@@ -36,6 +40,10 @@ class CoachEngine(private val ctx: Context) {
         if (Mind.isCrisis(text)) { db.addMessage("assistant", Mind.CRISIS_REPLY); return@synchronized }
         if (Mind.isDisorderedEating(text)) { db.addMessage("assistant", Mind.DISORDERED_REPLY); return@synchronized }
         val mode = db.getState(KEY_MODE, MODE_IDLE)
+        if (db.getState(Intake.STATE).isNotEmpty() && handleIntake(text)) return@synchronized
+        if (DIET_REQUEST.containsMatchIn(text) && db.dietPlanJson() != null) {
+            db.addMessage("assistant", DietPlan.parse(db.dietPlanJson()!!).render()); return@synchronized
+        }
         if (mode == MODE_MOOD && handleMood(text)) return@synchronized
         WaterParser.parse(text)?.let { logWater(it); return@synchronized }
         if (mode == MODE_WEIGHT_FOLLOWUP && handleFollowup(text)) return@synchronized
@@ -55,6 +63,7 @@ class CoachEngine(private val ctx: Context) {
 
     /** [jpeg] must already be downscaled; [imagePath] is the saved copy shown in the chat. */
     fun onPhoto(jpeg: ByteArray, imagePath: String, caption: String) = synchronized(lock) {
+        if (db.getState(Intake.STATE) == Intake.S_REPORTS) { onReport(listOf(jpeg), listOf(imagePath), caption); return@synchronized }
         val b64 = android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)
         val prompt = Prompts.FOOD_INSTRUCTIONS + (if (caption.isNotBlank()) "\n\nTheir caption: \"$caption\"" else "")
         val turn = Gemini.Turn("user", listOf(Gemini.Part.Text(contextBlock(null) + "\n\n" + prompt), Gemini.Part.Image(b64)))
@@ -104,6 +113,12 @@ class CoachEngine(private val ctx: Context) {
 
     /** Quick-reply buttons to show under the chat, if a checklist question is pending. */
     fun pendingOptions(): List<String> = synchronized(lock) {
+        when (db.getState(Intake.STATE)) {
+            Intake.S_REPORTS -> return listOf(Intake.REPORT_DONE, Intake.REPORT_NONE)
+            Intake.S_DIET -> return Intake.DIET_OPTIONS
+            Intake.S_DISLIKES -> return listOf(Intake.NOTHING)
+            S_BUILDING -> return listOf("Retry")
+        }
         if (db.getState(KEY_MODE, MODE_IDLE) == MODE_MOOD) return Mind.MOOD_LABELS + "Skip"
         if (db.getState(KEY_MODE, MODE_IDLE) != MODE_WEIGHT_FOLLOWUP) return emptyList()
         val idx = db.getState(KEY_Q, "0").toIntOrNull() ?: 0
@@ -122,9 +137,158 @@ class CoachEngine(private val ctx: Context) {
 
     fun mealReminder(meal: String): String? = synchronized(lock) {
         if (db.mealsOn(LocalDate.now()).any { it.mealType == meal }) return null
-        val body = Prompts.mealReminder(meal)
+        val planned = db.dietPlanJson()?.let { runCatching { DietPlan.parse(it) }.getOrNull() }?.meal(meal, LocalDate.now().dayOfYear)
+        val body = if (planned != null)
+            "Time for *$meal* 🍽️ Your plan: ${planned.items.joinToString(", ")} (~${planned.kcal} kcal). Snap a photo when you eat and I'll log it."
+        else Prompts.mealReminder(meal)
         db.addMessage("assistant", body)
         body
+    }
+
+    // ---------- health intake, reports, diet chart ----------
+    /** Starts the guided intake for a brand-new person (empty chat, never done). Returns true if it started. */
+    fun startIntakeIfNew(): Boolean = synchronized(lock) {
+        if (db.allMessages().isNotEmpty() || db.getState(Intake.DONE).isNotEmpty() || db.getState(Intake.STATE).isNotEmpty()) return false
+        startIntake(); true
+    }
+
+    fun startIntake() = synchronized(lock) {
+        listOf(Intake.KEY_COMPLAINTS, Intake.KEY_BACKGROUND, Intake.KEY_DIET, Intake.KEY_LIKES, Intake.KEY_DISLIKES, Intake.DONE)
+            .forEach { db.setState(it, "") }
+        db.setState(Intake.STATE, Intake.S_COMPLAINTS)
+        db.addMessage("assistant", Intake.WELCOME)
+    }
+
+    /** Consumes [text] as an intake answer. Returns true if handled. */
+    private fun handleIntake(text: String): Boolean {
+        val t = text.trim()
+        when (db.getState(Intake.STATE)) {
+            Intake.S_COMPLAINTS -> {
+                db.setState(Intake.KEY_COMPLAINTS, t)
+                if (Intake.hasRedFlag(t)) db.addMessage("assistant", Intake.RED_FLAG_REPLY)
+                db.setState(Intake.STATE, Intake.S_BACKGROUND)
+                db.addMessage("assistant", Intake.ASK_BACKGROUND)
+            }
+            Intake.S_BACKGROUND -> {
+                db.setState(Intake.KEY_BACKGROUND, t)
+                if (Intake.hasRedFlag(t)) db.addMessage("assistant", Intake.RED_FLAG_REPLY)
+                db.setState(Intake.STATE, Intake.S_REPORTS)
+                db.addMessage("assistant", Intake.ASK_REPORTS)
+            }
+            Intake.S_REPORTS -> {
+                val done = t.equals(Intake.REPORT_DONE, true) || t.equals(Intake.REPORT_NONE, true) ||
+                    t.lowercase().let { it == "done" || it == "no" || it == "skip" || it.startsWith("no report") }
+                if (!done) {
+                    db.addMessage("assistant", "Tap the 📎 button to upload a report, or tap *Done uploading* / *No reports* to continue.")
+                    return true
+                }
+                db.setState(Intake.STATE, Intake.S_DIET)
+                db.addMessage("assistant", Intake.ASK_DIET)
+            }
+            Intake.S_DIET -> {
+                val key = Intake.dietKey(t)
+                if (key == null) { db.addMessage("assistant", "Please tap *Vegetarian*, *Non-vegetarian* or *Mixed*."); return true }
+                db.setState(Intake.KEY_DIET, key)
+                db.setState(Intake.STATE, Intake.S_LIKES)
+                db.addMessage("assistant", Intake.ASK_LIKES)
+            }
+            Intake.S_LIKES -> {
+                db.setState(Intake.KEY_LIKES, t)
+                db.setState(Intake.STATE, Intake.S_DISLIKES)
+                db.addMessage("assistant", Intake.ASK_DISLIKES)
+            }
+            Intake.S_DISLIKES -> {
+                db.setState(Intake.KEY_DISLIKES, if (t.equals(Intake.NOTHING, true)) "" else t)
+                db.addMessage("assistant", Intake.BUILDING)
+                buildPlan()
+            }
+            S_BUILDING -> buildPlan()
+            else -> return false
+        }
+        return true
+    }
+
+    /** Reads uploaded report pages (photos or PDF pages) and checks them against the WHO reference. */
+    fun onReport(jpegs: List<ByteArray>, imagePaths: List<String>, caption: String = "") = synchronized(lock) {
+        val label = caption.ifBlank { "📄 Test report" }
+        val parts = mutableListOf<Gemini.Part>(Gemini.Part.Text(contextBlock(null) + "\n\n" + Prompts.REPORT_INSTRUCTIONS))
+        jpegs.forEach { parts += Gemini.Part.Image(android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP)) }
+        val a = try {
+            JSONObject(gemini().call(systemPrompt(), listOf(Gemini.Turn("user", parts)), Prompts.REPORT_SCHEMA))
+        } catch (e: Exception) {
+            db.addMessage("user", label, "[uploaded a test report]", imagePaths.firstOrNull())
+            if (e is CoachException) throw e
+            throw CoachException("Couldn't read that report. Please try a clearer photo or PDF.", e)
+        }
+        db.addMessage("user", label, "[uploaded a test report: ${a.optString("report_type")}]", imagePaths.firstOrNull())
+        if (!a.optBoolean("is_report")) { db.addMessage("assistant", a.getString("message")); return@synchronized }
+        db.addReport(a.optString("report_type", "Report"), a.optString("summary"), a.toString())
+        var msg = a.getString("message")
+        when (a.optString("see_doctor")) {
+            "urgent" -> msg += "\n\n🚨 *Please see a doctor today.*"
+            "soon" -> msg += "\n\n⚠️ Please book a doctor visit soon to review this."
+        }
+        msg += "\n\n_This is not a diagnosis. Your doctor makes the final call._"
+        if (db.getState(Intake.STATE) == Intake.S_REPORTS) msg += "\nSend another page, or tap *Done uploading*."
+        db.addMessage("assistant", msg)
+    }
+
+    private fun intakeSummary(): String = buildString {
+        val complaints = db.getState(Intake.KEY_COMPLAINTS)
+        if (complaints.isBlank()) return ""
+        append("<intake>\nMain concerns: ").append(complaints)
+        append("\nBackground (age, conditions, medicines, allergies): ").append(db.getState(Intake.KEY_BACKGROUND))
+        db.getState(Intake.KEY_DIET).takeIf { it.isNotBlank() }?.let { append("\nDiet type: ").append(Intake.dietLabel(it)) }
+        append("\nLikes: ").append(db.getState(Intake.KEY_LIKES))
+        append("\nDislikes / cannot eat: ").append(db.getState(Intake.KEY_DISLIKES).ifBlank { "none stated" })
+        val reports = db.recentReports(5)
+        if (reports.isNotEmpty()) append("\nTest reports: ").append(reports.joinToString("; ") { "${it.first} ${it.second}: ${it.third}" })
+        append("\n</intake>")
+    }
+
+    private fun buildPlan() {
+        val pref = db.getState(Intake.KEY_DIET, "mixed")
+        val dislikes = db.getState(Intake.KEY_DISLIKES)
+        if (settings.apiKey.isBlank() && BuildConfig.RELAY_URL.isBlank()) {
+            db.setState(Intake.STATE, ""); db.setState(Intake.DONE, "1")
+            db.addMessage("assistant", "I've saved your answers, but building a diet chart needs the AI service, which isn't available in this build.")
+            return
+        }
+        var note = ""
+        var plan: DietPlan? = null
+        var problems = emptyList<String>()
+        try {
+            for (attempt in 0..1) {
+                val prompt = Prompts.dietInstructions(Nutrition.MIN_KCAL) + "\n\n" + intakeSummary() + note
+                val json = gemini().call(systemPrompt(), listOf(Gemini.Turn("user", listOf(Gemini.Part.Text(prompt)))), Prompts.DIET_SCHEMA)
+                val p = DietPlan.parse(json)
+                problems = DietCheck.violations(pref, dislikes, p)
+                plan = p
+                if (problems.isEmpty()) break
+                note = "\n\nYour previous attempt broke the rules: ${problems.joinToString("; ")}. Fix every one and keep everything else."
+            }
+        } catch (e: Exception) {
+            db.setState(Intake.STATE, S_BUILDING)
+            db.addMessage("assistant", "I couldn't build the chart just now (${(e as? CoachException)?.message ?: "a network or format problem"}). Tap *Retry* in a moment.")
+            return
+        }
+        val p = plan!!
+        db.saveDietPlan(p.toJson())
+        settings.calorieTarget = p.kcal
+        if (p.proteinG > 0) settings.proteinTarget = p.proteinG
+        p.timeFor("breakfast")?.takeIf { runCatching { java.time.LocalTime.parse(it) }.isSuccess }?.let { settings.breakfastTime = it }
+        p.timeFor("lunch")?.takeIf { runCatching { java.time.LocalTime.parse(it) }.isSuccess }?.let { settings.lunchTime = it }
+        p.timeFor("dinner")?.takeIf { runCatching { java.time.LocalTime.parse(it) }.isSuccess }?.let { settings.dinnerTime = it }
+        com.healthcoach.ircoach.reminders.Reminders.scheduleAll(ctx)
+        db.setState(Intake.STATE, ""); db.setState(Intake.DONE, "1")
+        var msg = p.render()
+        if (problems.isNotEmpty()) msg += "\n\n⚠️ Please double-check these before eating: ${problems.joinToString("; ")}."
+        db.addMessage("assistant", msg)
+        db.addMessage(
+            "assistant",
+            "I've set your daily goals (~${p.kcal} kcal, ${p.proteinG} g protein) and your meal reminders to match the chart. 🔔 " +
+                "I'll remind you at each meal time with what's planned. Say *diet chart* any time to see it again.",
+        )
     }
 
     // ---------- water, mood (offline) ----------
@@ -285,6 +449,8 @@ class CoachEngine(private val ctx: Context) {
             append("\n</document>\n(The course material overrides the general guidelines.)")
         }
         append("\n\n# About the person\n").append(settings.profile)
+        append("\n\n# Reference standards (WHO first)\n<document name=\"who_reference\">\n").append(whoDocs).append("\n</document>")
+        intakeSummary().takeIf { it.isNotEmpty() }?.let { append("\n\n").append(it) }
     }
 
     private fun contextBlock(event: String?): String = buildString {
@@ -328,5 +494,7 @@ class CoachEngine(private val ctx: Context) {
         const val MODE_AWAITING_WEIGHT = "awaiting_weight"
         const val MODE_WEIGHT_FOLLOWUP = "weight_followup"
         const val MODE_MOOD = "mood"
+        private const val S_BUILDING = "building"
+        private val DIET_REQUEST = Regex("\\b(show|see|view|send|what'?s|my)\\b.*\\b(diet|meal)\\s*(chart|plan)\\b|^diet\\s*(chart|plan)$", RegexOption.IGNORE_CASE)
     }
 }

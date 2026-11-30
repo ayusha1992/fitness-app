@@ -108,6 +108,10 @@ fun ChatScreen(vm: ChatViewModel, modifier: Modifier = Modifier) {
         if (uri != null) { vm.sendPhoto(uri, input); input = "" }
     }
 
+    val pickReport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) { vm.sendReport(uri, input); input = "" }
+    }
+
     val launchCamera = {
         val dir = File(ctx.cacheDir, "camera").apply { mkdirs() }
         val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", File(dir, "capture.jpg"))
@@ -167,6 +171,9 @@ fun ChatScreen(vm: ChatViewModel, modifier: Modifier = Modifier) {
             RoundAction(R.drawable.ic_camera, "Take meal photo", enabled = !busy) { launchCamera() }
             RoundAction(R.drawable.ic_gallery, "Pick meal photo from gallery", enabled = !busy) {
                 pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
+            RoundAction(R.drawable.ic_book, "Upload test report (PDF or photo)", enabled = !busy) {
+                pickReport.launch(arrayOf("application/pdf", "image/*"))
             }
             OutlinedTextField(
                 value = input,

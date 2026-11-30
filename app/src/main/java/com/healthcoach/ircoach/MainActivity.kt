@@ -72,7 +72,7 @@ class MainActivity : ComponentActivity() {
                         0 -> ChatScreen(vm, m)
                         1 -> ProgressScreen(vm, m)
                         2 -> TodayScreen(todayVm, Settings(this@MainActivity).deviceSync, m)
-                        else -> SettingsScreen(m, onSaved = { Reminders.scheduleAll(this@MainActivity); tab = 0 })
+                        else -> SettingsScreen(m, onSaved = { Reminders.scheduleAll(this@MainActivity); tab = 0 }, onStartIntake = { vm.startIntake(); tab = 0 })
                     }
                 }
             }

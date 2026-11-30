@@ -86,6 +86,100 @@ for a photo of what they ate.
         ),
     )
 
+    val REPORT_INSTRUCTIONS = """
+These images are pages of a medical test report belonging to the person you coach.
+1. If it is not a medical/lab report, set is_report = false and ask kindly for a report.
+2. Extract each measured marker: name, value, unit, the reference range printed on the report (if any).
+3. Judge each marker. Use the report's own range if printed; compare with the WHO value in the reference
+   document when one exists and set "standard" to "report", "WHO" or "guideline" (a common guideline when WHO
+   has no cut-off; say so). status: low | normal | borderline | high | unknown.
+4. Summarise in plain language what stands out and what it may mean for FOOD choices. NEVER diagnose or name a
+   disease as a certainty; use "may suggest" and recommend a doctor for anything outside range.
+5. see_doctor: none | routine | soon | urgent, using the reference document.
+6. "message": a short chat reply (under 170 words, *bold* single asterisks, "- " bullets): the 3-6 key findings
+   with value, range and status, then what it means for diet, then the see-a-doctor advice if needed. End with
+   a line saying this is not a diagnosis.
+""".trim()
+
+    val REPORT_SCHEMA: Map<String, Any> = mapOf(
+        "type" to "object",
+        "properties" to mapOf(
+            "is_report" to mapOf("type" to "boolean"),
+            "report_type" to mapOf("type" to "string"),
+            "markers" to mapOf(
+                "type" to "array",
+                "items" to mapOf(
+                    "type" to "object",
+                    "properties" to mapOf(
+                        "name" to mapOf("type" to "string"),
+                        "value" to mapOf("type" to "string"),
+                        "unit" to mapOf("type" to "string"),
+                        "reference_range" to mapOf("type" to "string"),
+                        "standard" to mapOf("type" to "string", "enum" to listOf("report", "WHO", "guideline")),
+                        "status" to mapOf("type" to "string", "enum" to listOf("low", "normal", "borderline", "high", "unknown")),
+                    ),
+                    "required" to listOf("name", "value", "unit", "reference_range", "standard", "status"),
+                ),
+            ),
+            "summary" to mapOf("type" to "string"),
+            "diet_implications" to mapOf("type" to "array", "items" to mapOf("type" to "string")),
+            "see_doctor" to mapOf("type" to "string", "enum" to listOf("none", "routine", "soon", "urgent")),
+            "message" to mapOf("type" to "string"),
+        ),
+        "required" to listOf("is_report", "report_type", "markers", "summary", "diet_implications", "see_doctor", "message"),
+    )
+
+    fun dietInstructions(minKcal: Int) = """
+Build this person's personalised diet chart from the intake, test results and WHO healthy-diet targets below.
+- Respect their diet type EXACTLY (vegetarian = no meat, fish or eggs). Never include anything they dislike or are allergic to.
+- Use the foods they like as the base; keep it practical, Indian household measures (katori, roti count, cup, tbsp).
+- Adapt to conditions and results: diabetes/insulin resistance = low-GI, high fibre, steady carbs; anaemia = iron plus vitamin C;
+  high BP = under 5 g salt; high lipids = less saturated fat; pregnancy/breastfeeding or kidney disease = keep conservative and
+  say a doctor/dietitian must approve.
+- Daily energy: choose a sensible value for their age, sex, size and goal, never below $minKcal kcal. Protein about 0.8-1.2 g/kg.
+- Give 3 day-templates ("Day A", "Day B", "Day C") that rotate. Each has breakfast, lunch, snack and dinner with a realistic
+  clock time ("HH:mm", early dinner before 20:30), the items, kcal and protein for that meal.
+- "limit": foods to go easy on. "tips": 3-5 short habits (water, walking, sleep). "doctor_note": one sentence if anything in
+  their intake or reports needs a doctor's review, else an empty string.
+""".trim()
+
+    val DIET_SCHEMA: Map<String, Any> = mapOf(
+        "type" to "object",
+        "properties" to mapOf(
+            "summary" to mapOf("type" to "string"),
+            "daily_kcal" to mapOf("type" to "integer"),
+            "protein_g" to mapOf("type" to "integer"),
+            "days" to mapOf(
+                "type" to "array",
+                "items" to mapOf(
+                    "type" to "object",
+                    "properties" to mapOf(
+                        "label" to mapOf("type" to "string"),
+                        "meals" to mapOf(
+                            "type" to "array",
+                            "items" to mapOf(
+                                "type" to "object",
+                                "properties" to mapOf(
+                                    "slot" to mapOf("type" to "string", "enum" to listOf("breakfast", "lunch", "snack", "dinner")),
+                                    "time" to mapOf("type" to "string"),
+                                    "items" to mapOf("type" to "array", "items" to mapOf("type" to "string")),
+                                    "kcal" to mapOf("type" to "integer"),
+                                    "protein_g" to mapOf("type" to "integer"),
+                                ),
+                                "required" to listOf("slot", "time", "items", "kcal", "protein_g"),
+                            ),
+                        ),
+                    ),
+                    "required" to listOf("label", "meals"),
+                ),
+            ),
+            "limit" to mapOf("type" to "array", "items" to mapOf("type" to "string")),
+            "tips" to mapOf("type" to "array", "items" to mapOf("type" to "string")),
+            "doctor_note" to mapOf("type" to "string"),
+        ),
+        "required" to listOf("summary", "daily_kcal", "protein_g", "days", "limit", "tips", "doctor_note"),
+    )
+
     const val WEIGHT_REMINDER =
         "Good morning! ☀️ Time for your daily weigh-in ⚖️\nWeigh yourself after using the bathroom and before eating, then send me the number (e.g. *72.4*)."
 
