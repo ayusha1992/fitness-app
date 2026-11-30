@@ -44,6 +44,7 @@ class CoachEngine(private val ctx: Context) {
         if (DIET_REQUEST.containsMatchIn(text) && db.dietPlanJson() != null) {
             db.addMessage("assistant", DietPlan.parse(db.dietPlanJson()!!).render()); return@synchronized
         }
+        if (handlePantry(text)) return@synchronized
         if (mode == MODE_MOOD && handleMood(text)) return@synchronized
         WaterParser.parse(text)?.let { logWater(it); return@synchronized }
         if (mode == MODE_WEIGHT_FOLLOWUP && handleFollowup(text)) return@synchronized
@@ -120,6 +121,7 @@ class CoachEngine(private val ctx: Context) {
             S_BUILDING -> return listOf("Retry")
         }
         if (db.getState(KEY_MODE, MODE_IDLE) == MODE_MOOD) return Mind.MOOD_LABELS + "Skip"
+        if (db.getState(KEY_PANTRY) == PANTRY_ASK + LocalDate.now()) return listOf(Daily.HAVE_ALL, Daily.MISSING)
         if (db.getState(KEY_MODE, MODE_IDLE) != MODE_WEIGHT_FOLLOWUP) return emptyList()
         val idx = db.getState(KEY_Q, "0").toIntOrNull() ?: 0
         val q = WeightCheck.QUESTIONS.getOrNull(idx) ?: return emptyList()
@@ -137,7 +139,7 @@ class CoachEngine(private val ctx: Context) {
 
     fun mealReminder(meal: String): String? = synchronized(lock) {
         if (db.mealsOn(LocalDate.now()).any { it.mealType == meal }) return null
-        val planned = db.dietPlanJson()?.let { runCatching { DietPlan.parse(it) }.getOrNull() }?.meal(meal, LocalDate.now().dayOfYear)
+        val planned = db.dietPlanJson()?.let { runCatching { DietPlan.parse(it) }.getOrNull() }?.meal(meal, dayNumber(LocalDate.now()))
         val body = if (planned != null)
             "Time for *$meal* 🍽️ Your plan: ${planned.items.joinToString(", ")} (~${planned.kcal} kcal). Snap a photo when you eat and I'll log it."
         else Prompts.mealReminder(meal)
@@ -153,9 +155,9 @@ class CoachEngine(private val ctx: Context) {
     }
 
     fun startIntake() = synchronized(lock) {
-        listOf(Intake.KEY_COMPLAINTS, Intake.KEY_BACKGROUND, Intake.KEY_DIET, Intake.KEY_LIKES, Intake.KEY_DISLIKES, Intake.DONE)
+        listOf(Intake.KEY_NAME, Intake.KEY_COMPLAINTS, Intake.KEY_BACKGROUND, Intake.KEY_DIET, Intake.KEY_LIKES, Intake.KEY_DISLIKES, Intake.DONE)
             .forEach { db.setState(it, "") }
-        db.setState(Intake.STATE, Intake.S_COMPLAINTS)
+        db.setState(Intake.STATE, Intake.S_NAME)
         db.addMessage("assistant", Intake.WELCOME)
     }
 
@@ -163,6 +165,16 @@ class CoachEngine(private val ctx: Context) {
     private fun handleIntake(text: String): Boolean {
         val t = text.trim()
         when (db.getState(Intake.STATE)) {
+            Intake.S_NAME -> {
+                val name = t.replace(Regex("\\s+"), " ").take(60)
+                if (name.length < 2 || name.any { it.isDigit() }) {
+                    db.addMessage("assistant", "Please type your first and last name, e.g. *Asha Verma*."); return true
+                }
+                db.setState(Intake.KEY_NAME, name)
+                settings.userName = name
+                db.setState(Intake.STATE, Intake.S_COMPLAINTS)
+                db.addMessage("assistant", Intake.askComplaints(name))
+            }
             Intake.S_COMPLAINTS -> {
                 db.setState(Intake.KEY_COMPLAINTS, t)
                 if (Intake.hasRedFlag(t)) db.addMessage("assistant", Intake.RED_FLAG_REPLY)
@@ -289,6 +301,60 @@ class CoachEngine(private val ctx: Context) {
             "I've set your daily goals (~${p.kcal} kcal, ${p.proteinG} g protein) and your meal reminders to match the chart. 🔔 " +
                 "I'll remind you at each meal time with what's planned. Say *diet chart* any time to see it again.",
         )
+    }
+
+    // ---------- daily diet messages ----------
+    private fun plan(): DietPlan? = db.dietPlanJson()?.let { runCatching { DietPlan.parse(it) }.getOrNull() }
+
+    /** Rotation index for a date; the same number on every call that day so morning and evening agree. */
+    private fun dayNumber(d: LocalDate) = d.toEpochDay().toInt()
+
+    /** 07:30 style message: greets by full name and lists today's meals. Null if no diet chart yet. */
+    fun morningGreeting(): String? = synchronized(lock) {
+        val text = Daily.morning(settings.userName, plan() ?: return null, dayNumber(LocalDate.now())) ?: return null
+        db.addMessage("assistant", text)
+        text
+    }
+
+    /** 20:00 message: tomorrow's menu and a "do you have these ingredients?" prompt with quick replies. */
+    fun eveningCheck(): String? = synchronized(lock) {
+        val tomorrow = LocalDate.now().plusDays(1)
+        val text = Daily.evening(settings.userName, plan() ?: return null, dayNumber(tomorrow)) ?: return null
+        db.addMessage("assistant", text)
+        db.setState(KEY_PANTRY, PANTRY_ASK + LocalDate.now())
+        text
+    }
+
+    /** Handles the answer to the evening ingredient check. Returns true if consumed. */
+    private fun handlePantry(text: String): Boolean {
+        val state = db.getState(KEY_PANTRY)
+        val today = LocalDate.now().toString()
+        when {
+            state == PANTRY_ASK + today && text.equals(Daily.HAVE_ALL, true) -> {
+                db.setState(KEY_PANTRY, ""); db.addMessage("assistant", Daily.HAVE_ALL_REPLY); return true
+            }
+            state == PANTRY_ASK + today && text.equals(Daily.MISSING, true) -> {
+                db.setState(KEY_PANTRY, PANTRY_LIST + today); db.addMessage("assistant", Daily.ASK_WHAT_MISSING); return true
+            }
+            state == PANTRY_LIST + today -> {
+                db.setState(KEY_PANTRY, "")
+                if (settings.apiKey.isBlank() && BuildConfig.RELAY_URL.isBlank()) {
+                    db.addMessage("assistant", Daily.NO_AI_MISSING); return true
+                }
+                val tomorrow = LocalDate.now().plusDays(1)
+                val meals = plan()?.day(dayNumber(tomorrow))?.meals.orEmpty()
+                    .joinToString("; ") { "${it.slot}: ${it.items.joinToString(", ")} (needs ${it.ingredients.joinToString(", ")})" }
+                db.addMessage(
+                    "assistant",
+                    chat(
+                        "They are missing these ingredients for tomorrow's plan: \"$text\". Tomorrow's plan: $meals. " +
+                            "Suggest simple swaps using common kitchen items, keeping their diet type, dislikes and calories similar.",
+                    ),
+                )
+                return true
+            }
+        }
+        return false
     }
 
     // ---------- water, mood (offline) ----------
@@ -495,6 +561,9 @@ class CoachEngine(private val ctx: Context) {
         const val MODE_WEIGHT_FOLLOWUP = "weight_followup"
         const val MODE_MOOD = "mood"
         private const val S_BUILDING = "building"
+        private const val KEY_PANTRY = "pantry"
+        private const val PANTRY_ASK = "ask:"
+        private const val PANTRY_LIST = "list:"
         private val DIET_REQUEST = Regex("\\b(show|see|view|send|what'?s|my)\\b.*\\b(diet|meal)\\s*(chart|plan)\\b|^diet\\s*(chart|plan)$", RegexOption.IGNORE_CASE)
     }
 }

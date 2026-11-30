@@ -138,7 +138,9 @@ Build this person's personalised diet chart from the intake, test results and WH
   say a doctor/dietitian must approve.
 - Daily energy: choose a sensible value for their age, sex, size and goal, never below $minKcal kcal. Protein about 0.8-1.2 g/kg.
 - Give 3 day-templates ("Day A", "Day B", "Day C") that rotate. Each has breakfast, lunch, snack and dinner with a realistic
-  clock time ("HH:mm", early dinner before 20:30), the items, kcal and protein for that meal.
+  clock time ("HH:mm", early dinner before 20:30), the items, kcal and protein for that meal. Also list "ingredients": the
+  main raw ingredients someone must have in the kitchen for that meal (vegetables, dals, grains, paneer/tofu, etc.), short
+  names, leaving out salt, water, oil and common spices. Ingredients must follow the same diet and dislike rules.
 - "limit": foods to go easy on. "tips": 3-5 short habits (water, walking, sleep). "doctor_note": one sentence if anything in
   their intake or reports needs a doctor's review, else an empty string.
 """.trim()
@@ -163,10 +165,11 @@ Build this person's personalised diet chart from the intake, test results and WH
                                     "slot" to mapOf("type" to "string", "enum" to listOf("breakfast", "lunch", "snack", "dinner")),
                                     "time" to mapOf("type" to "string"),
                                     "items" to mapOf("type" to "array", "items" to mapOf("type" to "string")),
+                                    "ingredients" to mapOf("type" to "array", "items" to mapOf("type" to "string")),
                                     "kcal" to mapOf("type" to "integer"),
                                     "protein_g" to mapOf("type" to "integer"),
                                 ),
-                                "required" to listOf("slot", "time", "items", "kcal", "protein_g"),
+                                "required" to listOf("slot", "time", "items", "ingredients", "kcal", "protein_g"),
                             ),
                         ),
                     ),

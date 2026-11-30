@@ -31,7 +31,8 @@ object Reminders {
 
     /** (kind, "HH:mm") for every daily reminder. kind is "weight" or a meal name. */
     private fun all(s: Settings): List<Pair<String, String>> =
-        listOf("weight" to s.weightTime) + s.mealReminders() + listOf("motivation" to "17:30", "mood" to s.moodTime) +
+        listOf("morning" to s.morningTime, "weight" to s.weightTime) + s.mealReminders() +
+            listOf("evening" to s.eveningTime, "motivation" to "17:30", "mood" to s.moodTime) +
             (if (s.hydrationReminders) HYDRATION_TIMES.map { "hydration" to it } else emptyList())
 
     private val HYDRATION_TIMES = listOf("10:30", "12:30", "15:00", "17:00", "19:00")
@@ -121,6 +122,8 @@ object Reminders {
                     if (Settings(ctx).deviceSync) runCatching { syncDevice(ctx, engine) }
                     val text = when (kind) {
                         "weight" -> engine.weightReminder()
+                        "morning" -> engine.morningGreeting()
+                        "evening" -> engine.eveningCheck()
                         "hydration" -> engine.hydrationNudge()
                         "mood" -> engine.moodCheckin()
                         "motivation" -> engine.motivationNudge()

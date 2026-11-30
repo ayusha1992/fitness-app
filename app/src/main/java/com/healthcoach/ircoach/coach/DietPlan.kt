@@ -3,7 +3,10 @@ package com.healthcoach.ircoach.coach
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class PlannedMeal(val slot: String, val time: String, val items: List<String>, val kcal: Int, val proteinG: Int)
+data class PlannedMeal(
+    val slot: String, val time: String, val items: List<String>, val kcal: Int, val proteinG: Int,
+    val ingredients: List<String> = emptyList(),
+)
 data class PlanDay(val label: String, val meals: List<PlannedMeal>)
 data class DietPlan(
     val summary: String,
@@ -16,7 +19,15 @@ data class DietPlan(
 ) {
     /** Meal for [slot] on the day-template that rotates with [dayIndex]. */
     fun meal(slot: String, dayIndex: Int): PlannedMeal? =
-        days.getOrNull(if (days.isEmpty()) 0 else dayIndex % days.size)?.meals?.firstOrNull { it.slot.equals(slot, true) }
+        day(dayIndex)?.meals?.firstOrNull { it.slot.equals(slot, true) }
+
+    /** The day-template used on a given day number (rotates through the templates). */
+    fun day(dayIndex: Int): PlanDay? = days.getOrNull(if (days.isEmpty()) 0 else Math.floorMod(dayIndex, days.size))
+
+    /** Distinct ingredients needed for that day, falling back to the dish names for plans made before ingredients existed. */
+    fun shoppingList(dayIndex: Int): List<String> =
+        day(dayIndex)?.meals.orEmpty().flatMap { m -> m.ingredients.ifEmpty { m.items } }
+            .map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
 
     /** "HH:mm" for the first meal of [slot] in the first day template, used to set reminder times. */
     fun timeFor(slot: String): String? = days.firstOrNull()?.meals?.firstOrNull { it.slot.equals(slot, true) }?.time
@@ -39,7 +50,7 @@ data class DietPlan(
         .put("days", JSONArray(days.map { d ->
             JSONObject().put("label", d.label).put("meals", JSONArray(d.meals.map { m ->
                 JSONObject().put("slot", m.slot).put("time", m.time).put("items", JSONArray(m.items))
-                    .put("kcal", m.kcal).put("protein_g", m.proteinG)
+                    .put("ingredients", JSONArray(m.ingredients)).put("kcal", m.kcal).put("protein_g", m.proteinG)
             }))
         })).toString()
 
@@ -53,7 +64,7 @@ data class DietPlan(
                     PlanDay(d.getString("label"), d.getJSONArray("meals").let { ma ->
                         (0 until ma.length()).map { j ->
                             val m = ma.getJSONObject(j)
-                            PlannedMeal(m.getString("slot"), m.optString("time", ""), strs(m.getJSONArray("items")), m.optInt("kcal"), m.optInt("protein_g"))
+                            PlannedMeal(m.getString("slot"), m.optString("time", ""), strs(m.getJSONArray("items")), m.optInt("kcal"), m.optInt("protein_g"), strs(m.optJSONArray("ingredients")))
                         }
                     })
                 }
@@ -81,7 +92,7 @@ object DietCheck {
         val out = mutableListOf<String>()
         plan.days.forEach { d ->
             d.meals.forEach { m ->
-                m.items.forEach { item ->
+                (m.items + m.ingredients).forEach { item ->
                     val t = item.lowercase()
                     if (pref == "veg" && (MEAT.any { Regex("\\b$it").containsMatchIn(t) } || EGG.any { Regex("\\b$it").containsMatchIn(t) }))
                         out += "\"$item\" is not vegetarian"

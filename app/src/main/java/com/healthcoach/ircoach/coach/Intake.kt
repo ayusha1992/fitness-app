@@ -4,12 +4,14 @@ package com.healthcoach.ircoach.coach
 object Intake {
     const val STATE = "intake_step"          // current step, or "" when not in intake
     const val DONE = "intake_done"
+    const val KEY_NAME = "intake_name"
     const val KEY_COMPLAINTS = "intake_complaints"
     const val KEY_BACKGROUND = "intake_background"
     const val KEY_DIET = "intake_diet"       // veg | nonveg | mixed
     const val KEY_LIKES = "intake_likes"
     const val KEY_DISLIKES = "intake_dislikes"
 
+    const val S_NAME = "name"
     const val S_COMPLAINTS = "complaints"
     const val S_BACKGROUND = "background"
     const val S_REPORTS = "reports"
@@ -25,6 +27,10 @@ object Intake {
     val WELCOME =
         "Hi, I'm your health coach. 👋 I'll ask a few questions first, like a doctor's intake, so your plan fits *you*.\n\n" +
             "I'm an AI coach, not a doctor. I can read your reports and build a diet chart, but I can't diagnose or change medicines.\n\n" +
+            "First, *what's your first and last name?*"
+
+    fun askComplaints(name: String) =
+        "Nice to meet you, ${name.trim().split(" ").first()}! 😊\n\n" +
             "*What's troubling you, or what do you want help with?* (symptoms, weight, sugar, PCOD, energy, digestion…)"
 
     const val ASK_BACKGROUND =

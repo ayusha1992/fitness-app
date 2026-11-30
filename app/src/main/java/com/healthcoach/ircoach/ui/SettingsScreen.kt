@@ -209,6 +209,9 @@ fun SettingsScreen(modifier: Modifier = Modifier, onSaved: () -> Unit, onStartIn
     var lunch by remember { mutableStateOf(s.lunchTime) }
     var dinner by remember { mutableStateOf(s.dinnerTime) }
     var target by remember { mutableStateOf(s.calorieTarget?.toString() ?: "") }
+    var userName by remember { mutableStateOf(s.userName) }
+    var morning by remember { mutableStateOf(s.morningTime) }
+    var evening by remember { mutableStateOf(s.eveningTime) }
     var protein by remember { mutableStateOf(s.proteinTarget?.toString() ?: "") }
     var water by remember { mutableStateOf(s.waterTarget?.toString() ?: "") }
     var hydrationOn by remember { mutableStateOf(s.hydrationReminders) }
@@ -253,6 +256,12 @@ fun SettingsScreen(modifier: Modifier = Modifier, onSaved: () -> Unit, onStartIn
             }
 
             SectionCard(R.drawable.ic_person, "About you", "Helps the coach tailor its advice") {
+                OutlinedTextField(
+                    userName, { userName = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Your first and last name") },
+                    supportingText = { Text("Used in your morning greeting") },
+                    shape = FieldShape, colors = fieldColors(),
+                )
                 OutlinedTextField(
                     profile, { profile = it }, Modifier.fillMaxWidth(), minLines = 6,
                     label = { Text("Profile") }, shape = FieldShape, colors = fieldColors(),
@@ -309,10 +318,12 @@ fun SettingsScreen(modifier: Modifier = Modifier, onSaved: () -> Unit, onStartIn
 
             SectionCard(R.drawable.ic_bell, "Reminders", "Gentle nudges at the times you choose") {
                 Column {
+                    TimeRow(R.drawable.ic_sparkle, "Morning plan", morning) { morning = it }
                     TimeRow(R.drawable.ic_scale, "Weigh-in", weightTime) { weightTime = it }
                     TimeRow(R.drawable.ic_breakfast, "Breakfast", breakfast) { breakfast = it }
                     TimeRow(R.drawable.ic_lunch, "Lunch", lunch) { lunch = it }
                     TimeRow(R.drawable.ic_dinner, "Dinner", dinner) { dinner = it }
+                    TimeRow(R.drawable.ic_book, "Tomorrow's ingredients", evening) { evening = it }
                     TimeRow(R.drawable.ic_sparkle, "Mood check-in", moodTime) { moodTime = it }
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Water reminders", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = CoachColors.Ink)
@@ -415,7 +426,7 @@ fun SettingsScreen(modifier: Modifier = Modifier, onSaved: () -> Unit, onStartIn
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = CoachColors.Green, contentColor = Color.White),
                         onClick = {
-                            val times = listOf(weightTime, breakfast, lunch, dinner, moodTime).map { it.trim() }
+                            val times = listOf(weightTime, breakfast, lunch, dinner, moodTime, morning, evening).map { it.trim() }
                             val bad = times.firstOrNull { t -> runCatching { LocalTime.parse(t) }.isFailure }
                             when {
                                 bad != null -> problem = "\"$bad\" isn't a valid time. Use HH:mm, e.g. 09:00."
@@ -423,7 +434,7 @@ fun SettingsScreen(modifier: Modifier = Modifier, onSaved: () -> Unit, onStartIn
                                 else -> {
                                     if (apiKey.isNotBlank()) s.apiKey = apiKey
                                     s.model = model
-                                    s.weightTime = times[0]; s.breakfastTime = times[1]; s.lunchTime = times[2]; s.dinnerTime = times[3]; s.moodTime = times[4]
+                                    s.weightTime = times[0]; s.breakfastTime = times[1]; s.lunchTime = times[2]; s.dinnerTime = times[3]; s.moodTime = times[4]; s.morningTime = times[5]; s.eveningTime = times[6]; s.userName = userName
                                     s.proteinTarget = protein.toIntOrNull(); s.waterTarget = water.toIntOrNull()
                                     s.hydrationReminders = hydrationOn
                                     s.calorieTarget = target.toIntOrNull()

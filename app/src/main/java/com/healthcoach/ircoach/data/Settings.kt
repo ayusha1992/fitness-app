@@ -57,8 +57,23 @@ class Settings(ctx: Context) {
         get() = prefs.getBoolean("hydration_reminders", true)
         set(v) = prefs.edit().putBoolean("hydration_reminders", v).apply()
 
+    /** Full name used in the morning greeting. */
+    var userName: String
+        get() = prefs.getString("user_name", "")!!
+        set(v) = prefs.edit().putString("user_name", v.trim()).apply()
+
+    /** Morning "here's what to eat today" message. */
+    var morningTime: String
+        get() = prefs.getString("morning_time", "07:30")!!
+        set(v) = prefs.edit().putString("morning_time", v).apply()
+
+    /** Evening "check tomorrow's ingredients" message. */
+    var eveningTime: String
+        get() = prefs.getString("evening_time", "20:00")!!
+        set(v) = prefs.edit().putString("evening_time", v).apply()
+
     var moodTime: String
-        get() = prefs.getString("mood_time", "20:30")!!
+        get() = prefs.getString("mood_time", "21:00")!!
         set(v) = prefs.edit().putString("mood_time", v).apply()
 
     /** User opted in to reading steps/sleep/etc. from Health Connect. */
