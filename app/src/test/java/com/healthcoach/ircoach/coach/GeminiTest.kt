@@ -38,4 +38,18 @@ class GeminiTest {
         assertEquals("{\"a\":1}", Gemini.extractText(resp))
         assertNull(Gemini.extractText(JSONObject("{}")))
     }
+
+    @Test fun speechBodyAsksForAudioInChosenVoice() {
+        val b = Gemini.buildSpeechBody(Gemini.TTS_MODEL, "Hello there", "Sulafat", "warm")
+        assertEquals("audio", b.getJSONObject("response_format").getString("type"))
+        assertEquals("Sulafat", b.getJSONObject("generation_config").getJSONArray("speech_config").getJSONObject(0).getString("voice"))
+        val c = b.getJSONArray("input").getJSONObject(0).getJSONArray("content").getJSONObject(0)
+        assertEquals("Hello there", c.getString("text"))
+        assertEquals("warm", c.getJSONArray("annotations").getJSONObject(0).getString("style"))
+    }
+
+    @Test fun extractsAudioFromModelOutput() {
+        val resp = org.json.JSONObject("""{"steps":[{"type":"user_input"},{"type":"model_output","content":[{"type":"audio","data":"UklGRg==","mime_type":"audio/wav"}]}]}""")
+        assertEquals("UklGRg==", Gemini.extractAudio(resp))
+    }
 }

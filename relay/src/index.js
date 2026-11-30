@@ -3,7 +3,7 @@
 
 const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/interactions";
 const API_REVISION = "2026-05-20";
-const MODELS = new Set(["gemini-4-hydrogen", "gemini-3.5-flash-lite"]);
+const MODELS = new Set(["gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.8-flash-lite-tts"]);
 const MAX_BYTES = 3_000_000; // one downscaled meal photo is well under 1 MB
 
 const json = (obj, status = 200) =>

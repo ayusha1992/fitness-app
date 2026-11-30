@@ -53,8 +53,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -193,37 +195,52 @@ fun ChatScreen(vm: ChatViewModel, modifier: Modifier = Modifier) {
         HorizontalDivider(color = CoachColors.Outline, thickness = 1.dp)
         Row(
             Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            RoundAction(R.drawable.ic_camera, "Take meal photo", enabled = !busy) { launchCamera() }
-            RoundAction(R.drawable.ic_gallery, "Pick meal photo from gallery", enabled = !busy) {
-                pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            var attachOpen by remember { mutableStateOf(false) }
+            Box {
+                RoundAction(R.drawable.ic_add, "Add a photo or report", enabled = !busy) { attachOpen = true }
+                DropdownMenu(
+                    expanded = attachOpen,
+                    onDismissRequest = { attachOpen = false },
+                    containerColor = Color.White,
+                ) {
+                    AttachItem(R.drawable.ic_camera, "Take meal photo") { attachOpen = false; launchCamera() }
+                    AttachItem(R.drawable.ic_gallery, "Meal photo from gallery") {
+                        attachOpen = false
+                        pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
+                    AttachItem(R.drawable.ic_book, "Test report (PDF or photo)") {
+                        attachOpen = false
+                        pickReport.launch(arrayOf("application/pdf", "image/*"))
+                    }
+                }
             }
-            RoundAction(R.drawable.ic_book, "Upload test report (PDF or photo)", enabled = !busy) {
-                pickReport.launch(arrayOf("application/pdf", "image/*"))
-            }
-            RoundAction(R.drawable.ic_mic, "Speak to the coach", enabled = !busy) { startListening() }
-            OutlinedTextField(
+            TextField(
                 value = input,
                 onValueChange = { input = it },
-                modifier = Modifier.weight(1f).focusRequester(focusRequester),
-                placeholder = { Text("Message or photo caption", color = CoachColors.InkMuted) },
-                maxLines = 4,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).focusRequester(focusRequester),
+                placeholder = { Text("Message", color = CoachColors.InkMuted, maxLines = 1) },
+                textStyle = MaterialTheme.typography.bodyLarge,
+                maxLines = 5,
                 shape = RoundedCornerShape(24.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = CoachColors.Green,
-                    unfocusedBorderColor = CoachColors.Outline,
-                    focusedContainerColor = Color.White,
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = CoachColors.MintSoft,
                     unfocusedContainerColor = CoachColors.MintSoft,
+                    disabledContainerColor = CoachColors.MintSoft,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent,
                     focusedTextColor = CoachColors.Ink,
                     unfocusedTextColor = CoachColors.Ink,
                     cursorColor = CoachColors.Green,
                 ),
             )
+            val canSend = input.isNotBlank()
             FilledIconButton(
-                onClick = { vm.send(input); input = "" },
-                enabled = !busy && input.isNotBlank(),
+                onClick = { if (canSend) { vm.send(input); input = "" } else startListening() },
+                enabled = !busy,
                 modifier = Modifier.size(48.dp),
                 colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = CoachColors.Green,
@@ -231,7 +248,12 @@ fun ChatScreen(vm: ChatViewModel, modifier: Modifier = Modifier) {
                     disabledContainerColor = CoachColors.Outline,
                     disabledContentColor = Color.White,
                 ),
-            ) { Icon(painterResource(R.drawable.ic_send), contentDescription = "Send message") }
+            ) {
+                Icon(
+                    painterResource(if (canSend) R.drawable.ic_send else R.drawable.ic_mic),
+                    contentDescription = if (canSend) "Send message" else "Speak to the coach",
+                )
+            }
         }
     }
 
@@ -335,6 +357,16 @@ private fun RoundAction(icon: Int, description: String, enabled: Boolean, onClic
             disabledContentColor = CoachColors.InkMuted.copy(alpha = 0.5f),
         ),
     ) { Icon(painterResource(icon), contentDescription = description) }
+}
+
+@Composable
+private fun AttachItem(icon: Int, label: String, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(label, color = CoachColors.Ink) },
+        leadingIcon = { Icon(painterResource(icon), contentDescription = null, tint = CoachColors.Green) },
+        onClick = onClick,
+        modifier = Modifier.heightIn(min = 48.dp),
+    )
 }
 
 @Composable

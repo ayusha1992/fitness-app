@@ -13,6 +13,13 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import com.healthcoach.ircoach.coach.Gemini
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -198,6 +205,73 @@ private fun StatusRow(text: String) {
 }
 
 @Composable
+private fun VoicePicker(s: Settings) {
+    val ctx = LocalContext.current
+    val voice = remember { Voice(ctx) }
+    DisposableEffect(Unit) { onDispose { voice.shutdown() } }
+    var natural by remember { mutableStateOf(s.naturalVoice) }
+    var speechVoice by remember { mutableStateOf(s.speechVoice) }
+
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Natural AI voice", style = MaterialTheme.typography.bodyLarge, color = CoachColors.Ink)
+            Text("Sounds like a real person. Needs internet.", style = MaterialTheme.typography.bodySmall, color = CoachColors.InkMuted)
+        }
+        Switch(natural, { natural = it; s.naturalVoice = it }, colors = SwitchDefaults.colors(checkedTrackColor = CoachColors.Green))
+    }
+    if (natural) {
+        Column {
+            Gemini.SPEECH_VOICES.forEach { (name, vibe) ->
+                val pick = { speechVoice = name; s.speechVoice = name; voice.previewNatural(name) }
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = pick)
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(speechVoice == name, onClick = pick, colors = RadioButtonDefaults.colors(selectedColor = CoachColors.Green))
+                    Text("$name · $vibe", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = CoachColors.Ink)
+                }
+            }
+        }
+        Text(
+            "Tap a voice to hear it. When you're offline the coach uses your phone's voice instead.",
+            style = MaterialTheme.typography.bodySmall, color = CoachColors.InkMuted,
+        )
+    } else {
+        DeviceVoices(s, voice)
+    }
+}
+
+@Composable
+private fun DeviceVoices(s: Settings, voice: Voice) {
+    val voices by voice.voices.collectAsState()
+    var chosen by remember { mutableStateOf(s.voiceName) }
+    var showAll by remember { mutableStateOf(false) }
+    if (voices.isEmpty()) {
+        Text("Loading phone voices…", style = MaterialTheme.typography.bodyMedium, color = CoachColors.InkMuted)
+        return
+    }
+    val current = voices.firstOrNull { it.name == chosen } ?: voices.first()
+    val shown = if (showAll) voices else voices.take(6)
+    Column {
+        shown.forEachIndexed { i, v ->
+            val pick = { chosen = v.name; s.voiceName = v.name; voice.preview(v.name) }
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = pick)
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(v.name == current.name, onClick = pick, colors = RadioButtonDefaults.colors(selectedColor = CoachColors.Green))
+                Text(Voice.label(v, i), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = CoachColors.Ink)
+            }
+        }
+        if (voices.size > 6) TextButton(onClick = { showAll = !showAll }) {
+            Text(if (showAll) "Show fewer" else "Show all ${voices.size} voices", color = CoachColors.Green)
+        }
+    }
+}
+
+@Composable
 fun SettingsScreen(modifier: Modifier = Modifier, onSaved: () -> Unit, onStartIntake: () -> Unit = {}) {
     val ctx = LocalContext.current
     val s = remember { Settings(ctx) }
@@ -339,6 +413,10 @@ fun SettingsScreen(modifier: Modifier = Modifier, onSaved: () -> Unit, onStartIn
                     )
                 }
                 if (!needsNotif && !needsExact) StatusRow("Reminders are on")
+            }
+
+            SectionCard(R.drawable.ic_volume_on, "Coach voice", "How the coach sounds when she talks") {
+                VoicePicker(s)
             }
 
             SectionCard(R.drawable.ic_book, "Course material", "Optional") {

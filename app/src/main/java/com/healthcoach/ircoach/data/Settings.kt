@@ -86,6 +86,21 @@ class Settings(ctx: Context) {
         get() = prefs.getBoolean("voice_replies", true)
         set(v) = prefs.edit().putBoolean("voice_replies", v).apply()
 
+    /** Chosen text-to-speech voice name; blank means pick the best one automatically. */
+    var voiceName: String
+        get() = prefs.getString("voice_name", "")!!
+        set(v) = prefs.edit().putString("voice_name", v).apply()
+
+    /** Use Gemini's natural AI voice when online (falls back to the phone's voice). */
+    var naturalVoice: Boolean
+        get() = prefs.getBoolean("natural_voice", true)
+        set(v) = prefs.edit().putBoolean("natural_voice", v).apply()
+
+    /** Gemini voice used for the coach's natural (online) speech. */
+    var speechVoice: String
+        get() = prefs.getString("speech_voice", null) ?: com.healthcoach.ircoach.coach.Gemini.DEFAULT_SPEECH_VOICE
+        set(v) = prefs.edit().putString("speech_voice", v).apply()
+
     var profile: String
         get() = prefs.getString("profile", DEFAULT_PROFILE)!!
         set(v) = prefs.edit().putString("profile", v).apply()

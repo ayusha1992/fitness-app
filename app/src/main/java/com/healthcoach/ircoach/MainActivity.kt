@@ -11,6 +11,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -67,7 +68,7 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                 ) { pad ->
-                    val m = Modifier.padding(pad)
+                    val m = Modifier.padding(pad).consumeWindowInsets(pad)
                     when (tab) {
                         0 -> ChatScreen(vm, m)
                         1 -> ProgressScreen(vm, m)
