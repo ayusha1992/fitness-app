@@ -1,12 +1,13 @@
 {
   // Cloudflare Worker that forwards the app's Gemini requests, adding the API key server-side.
   // The key is a Worker secret (wrangler secret put GEMINI_KEY), never stored in this repo or the app.
-  "name": "ircoach-relay",
+  "name": "gluvanta-relay",
+  "account_id": "d4df72ac976cbf3e97577fe4d1339fd9",
   "main": "src/index.js",
   "compatibility_date": "2026-11-01",
   "kv_namespaces": [
     // Daily usage counters. Fill in the id printed by: npx wrangler kv namespace create USAGE
-    { "binding": "USAGE", "id": "REPLACE_WITH_KV_ID" }
+    { "binding": "USAGE", "id": "08a06c81ede149e88dd2493818f0cb05" }
   ],
   "vars": {
     "PER_IP_DAILY": "60",

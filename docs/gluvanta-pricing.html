@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gluvanta: pricing model</title>
+<style>
+  :root {
+    --green: #2E7D4F; --green-dark: #1B5E37; --green-light: #4CAF7A;
+    --mint: #DDF3E4; --mint-soft: #F1F9F3; --outline: #CFE5D6;
+    --ink: #14261B; --muted: #5B6E62; --danger: #C6423A; --amber: #B7791F;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #0f1a13; font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--ink); }
+  .deck { height: 100%; display: grid; place-items: center; }
+  .slide {
+    display: none; width: min(96vw, calc(92vh * 16 / 9)); aspect-ratio: 16 / 9;
+    background: #fff; border-radius: 18px; overflow: hidden; position: relative;
+    padding: 4.2% 5.2%; box-shadow: 0 30px 80px rgba(0,0,0,.45);
+    font-size: clamp(10px, 1.45vw, 22px);
+  }
+  .slide.active { display: flex; flex-direction: column; }
+  .slide::after {
+    content: ""; position: absolute; inset: auto 0 0 0; height: 6px;
+    background: linear-gradient(90deg, var(--green-dark), var(--green-light));
+  }
+  .brand { position: absolute; top: 3.2%; right: 5.2%; font-weight: 700; color: var(--green); letter-spacing: .02em; font-size: .8em; }
+  .brand span { color: var(--muted); font-weight: 500; }
+  .kicker { color: var(--green); font-weight: 700; text-transform: uppercase; letter-spacing: .12em; font-size: .7em; margin-bottom: .6em; }
+  h1 { font-size: 3.1em; line-height: 1.05; letter-spacing: -.02em; }
+  h2 { font-size: 2em; line-height: 1.1; letter-spacing: -.01em; margin-bottom: .9em; }
+  p.lead { font-size: 1.15em; color: var(--muted); line-height: 1.45; max-width: 34em; }
+  .muted { color: var(--muted); }
+  .small { font-size: .72em; }
+  .grow { flex: 1; min-height: 0; }
+
+  /* title */
+  .title { justify-content: center; background: radial-gradient(120% 90% at 100% 0%, var(--mint) 0%, #fff 55%); }
+  .title h1 { margin: .2em 0 .45em; }
+  .title .tag { display: inline-flex; gap: .5em; align-items: center; background: var(--mint); color: var(--green-dark); padding: .35em .8em; border-radius: 99px; font-weight: 600; font-size: .75em; width: fit-content; }
+
+  /* journey */
+  .journey { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.2em; margin-top: .4em; }
+  .step { border: 1px solid var(--outline); border-radius: 16px; padding: 1.1em; background: var(--mint-soft); position: relative; }
+  .step .n { width: 2em; height: 2em; border-radius: 50%; background: var(--green); color: #fff; display: grid; place-items: center; font-weight: 700; margin-bottom: .7em; }
+  .step h3 { font-size: 1.05em; margin-bottom: .35em; }
+  .step p { font-size: .82em; color: var(--muted); line-height: 1.4; }
+  .step.lock { background: #fff; }
+  .step.lock .n { background: var(--green-dark); }
+  .bar { margin-top: 1.6em; display: flex; height: 2.2em; border-radius: 99px; overflow: hidden; font-size: .78em; font-weight: 600; }
+  .bar div { display: grid; place-items: center; }
+  .bar .t { flex: 15; background: var(--mint); color: var(--green-dark); }
+  .bar .p { flex: 30; background: var(--green); color: #fff; }
+
+  /* plans */
+  .plans { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.3em; align-items: stretch; }
+  .plan { border: 1px solid var(--outline); border-radius: 18px; padding: 1.3em; display: flex; flex-direction: column; gap: .45em; position: relative; }
+  .plan.best { border: 2px solid var(--green); background: var(--mint-soft); }
+  .plan .badge { position: absolute; top: -.85em; left: 1.2em; background: var(--green); color: #fff; font-size: .68em; font-weight: 700; padding: .3em .8em; border-radius: 99px; letter-spacing: .04em; }
+  .plan .name { font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; font-size: .72em; }
+  .plan .price { font-size: 2.5em; font-weight: 800; letter-spacing: -.02em; }
+  .plan .price small { font-size: .38em; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+  .plan .eq { font-size: .85em; color: var(--muted); }
+  .plan .net { margin-top: auto; padding-top: .8em; border-top: 1px dashed var(--outline); font-size: .78em; color: var(--muted); }
+  .plan .net b { color: var(--ink); }
+  .note { margin-top: 1.1em; font-size: .72em; color: var(--muted); }
+
+  /* free vs premium */
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5em; }
+  .col { border-radius: 18px; padding: 1.2em 1.4em; border: 1px solid var(--outline); }
+  .col.prem { background: var(--green); color: #fff; border-color: var(--green); }
+  .col h3 { font-size: 1.15em; margin-bottom: .2em; }
+  .col .sub { font-size: .78em; opacity: .8; margin-bottom: .8em; }
+  .col ul { list-style: none; display: grid; gap: .55em; font-size: .92em; }
+  .col li { display: flex; gap: .6em; align-items: flex-start; line-height: 1.3; }
+  .col li::before { content: "✓"; font-weight: 800; color: var(--green); }
+  .col.prem li::before { color: #BFF0D0; }
+
+  /* phones */
+  .phones { display: flex; gap: 3.5em; justify-content: center; align-items: flex-start; }
+  .phone-wrap { display: flex; flex-direction: column; align-items: center; gap: .7em; }
+  .phone-label { font-size: .75em; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+  .phone {
+    width: 12.5em; height: 24em; border-radius: 2em; background: #111; padding: .5em; box-shadow: 0 14px 30px rgba(20,38,27,.25);
+  }
+  .screen { width: 100%; height: 100%; border-radius: 1.6em; background: #fff; overflow: hidden; display: flex; flex-direction: column; font-size: .5em; }
+  .statusbar { display: flex; justify-content: space-between; padding: 1em 1.6em .4em; font-weight: 600; font-size: .9em; }
+  .pw { padding: .8em 1.4em; display: flex; flex-direction: column; gap: .9em; flex: 1; }
+  .pw h4 { font-size: 1.9em; }
+  .pw .state { color: var(--muted); font-size: 1.05em; line-height: 1.4; }
+  .pw .state.exp { color: var(--danger); }
+  .pcard { border: 1px solid var(--outline); border-radius: 1.3em; padding: 1em 1.2em; display: flex; justify-content: space-between; align-items: center; }
+  .pcard b { font-size: 1.2em; display: block; }
+  .pcard span { color: var(--muted); }
+  .btn { background: var(--green); color: #fff; border-radius: 99px; padding: .6em 1.2em; font-weight: 600; }
+  .yoga { background: var(--mint-soft); border: 1px solid var(--outline); border-radius: 1.3em; padding: 1em 1.2em; }
+  .yoga b { display: block; margin-bottom: .3em; font-size: 1.1em; }
+  .yoga .chips { display: flex; gap: .6em; margin-top: .6em; }
+  .yoga .chips span { border: 1px solid var(--green); color: var(--green); border-radius: 99px; padding: .35em 1em; font-weight: 600; }
+  .nav { display: flex; justify-content: space-around; border-top: 1px solid var(--outline); padding: .8em 0 1.2em; color: var(--muted); font-weight: 600; }
+  .nav .on { color: var(--green); }
+  .callouts { display: grid; gap: 1em; align-self: center; max-width: 15em; font-size: .85em; }
+  .callout { border-left: 4px solid var(--green); padding: .3em 0 .3em .8em; line-height: 1.35; }
+  .callout b { display: block; }
+
+  /* status */
+  .status { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5em; }
+  .status h3 { font-size: 1em; margin-bottom: .6em; display: flex; align-items: center; gap: .5em; }
+  .dot { width: .8em; height: .8em; border-radius: 50%; display: inline-block; }
+  .status ul { list-style: none; display: grid; gap: .55em; font-size: .86em; }
+  .status li { border: 1px solid var(--outline); border-radius: 12px; padding: .6em .8em; line-height: 1.3; }
+  .status li small { display: block; color: var(--muted); font-size: .85em; margin-top: .15em; }
+
+  /* next steps */
+  .steps { list-style: none; counter-reset: s; display: grid; gap: .8em; max-width: 44em; }
+  .steps li { counter-increment: s; display: grid; grid-template-columns: 2.4em 1fr; gap: .8em; align-items: start; font-size: .95em; line-height: 1.35; }
+  .steps li::before { content: counter(s); width: 2em; height: 2em; border-radius: 50%; background: var(--mint); color: var(--green-dark); font-weight: 800; display: grid; place-items: center; }
+  .steps li span { color: var(--muted); font-size: .85em; display: block; }
+
+  .footer { position: absolute; bottom: 3%; left: 5.2%; right: 5.2%; display: flex; justify-content: space-between; font-size: .62em; color: var(--muted); }
+  .hint { position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); color: #8fb39c; font: 12px system-ui, sans-serif; }
+  @media print {
+    html, body { background: #fff; }
+    .deck { display: block; }
+    .slide { display: flex !important; flex-direction: column; width: 100%; box-shadow: none; border-radius: 0; page-break-after: always; }
+    .hint { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="deck">
+
+  <!-- 1. Title -->
+  <section class="slide title">
+    <div class="tag">🌿 Client POC · pricing</div>
+    <h1>Gluvanta<br>pricing model</h1>
+    <p class="lead">Free 15-day trial of the AI coach, then a simple subscription. Yoga and basic tracking stay free forever.</p>
+    <div class="footer"><span>Gluvanta · Android</span><span>December 2026 · prices are placeholders</span></div>
+  </section>
+
+  <!-- 2. Journey -->
+  <section class="slide">
+    <div class="brand">Gluvanta <span>· pricing</span></div>
+    <div class="kicker">How it works</div>
+    <h2>From install to paying member</h2>
+    <div class="journey">
+      <div class="step"><div class="n">1</div><h3>Install &amp; meet the coach</h3><p>The app opens straight into a chat interview: goals, health background, reports and food likes.</p></div>
+      <div class="step"><div class="n">2</div><h3>15 days free</h3><p>Full access to everything: diet chart, meal-photo checks, report reading, voice coaching. No card needed.</p></div>
+      <div class="step lock"><div class="n">3</div><h3>Trial ends</h3><p>The Coach tab shows the Gluvanta Premium paywall. Progress, Today and yoga still work.</p></div>
+      <div class="step lock"><div class="n">4</div><h3>Subscribe</h3><p>Pick weekly, monthly or annual through Google Play. The coach unlocks right away.</p></div>
+    </div>
+    <div class="bar"><div class="t">Days 1–15 · free trial</div><div class="p">Day 16 onward · Gluvanta Premium</div></div>
+  </section>
+
+  <!-- 3. Plans -->
+  <section class="slide">
+    <div class="brand">Gluvanta <span>· pricing</span></div>
+    <div class="kicker">Plans</div>
+    <h2>Three plans, one feature set</h2>
+    <div class="plans">
+      <div class="plan">
+        <div class="name">Weekly</div>
+        <div class="price">₹99 <small>/ week</small></div>
+        <div class="eq">≈ ₹429 a month · try it short term</div>
+        <div class="net">You keep about <b>₹84</b> a week after Google Play's 15% fee</div>
+      </div>
+      <div class="plan">
+        <div class="name">Monthly</div>
+        <div class="price">₹299 <small>/ month</small></div>
+        <div class="eq">≈ ₹3,588 a year · the default choice</div>
+        <div class="net">You keep about <b>₹254</b> a month after Google Play's 15% fee</div>
+      </div>
+      <div class="plan best">
+        <div class="badge">BEST VALUE · SAVE 44%</div>
+        <div class="name">Annual</div>
+        <div class="price">₹1,999 <small>/ year</small></div>
+        <div class="eq">≈ ₹167 a month · for committed members</div>
+        <div class="net">You keep about <b>₹1,699</b> a year after Google Play's 15% fee</div>
+      </div>
+    </div>
+    <p class="note">Prices are the placeholders currently in the app (data/Subscription.kt). Final prices are set in Google Play Console. The 15% fee is Google Play's rate for subscriptions; AI running costs are not included here.</p>
+  </section>
+
+  <!-- 4. Free vs premium -->
+  <section class="slide">
+    <div class="brand">Gluvanta <span>· pricing</span></div>
+    <div class="kicker">What's included</div>
+    <h2>Free forever vs Gluvanta Premium</h2>
+    <div class="cols">
+      <div class="col">
+        <h3>Free, always</h3>
+        <div class="sub muted">Available after the trial ends, without paying</div>
+        <ul>
+          <li>Yoga and yoga nidra sessions (open on YouTube)</li>
+          <li>Today dashboard: steps, sleep and activity from Health Connect</li>
+          <li>Progress charts of everything logged so far</li>
+          <li>Meal, water and mood reminders</li>
+        </ul>
+      </div>
+      <div class="col prem">
+        <h3>Gluvanta Premium</h3>
+        <div class="sub">Free for the first 15 days, then paid</div>
+        <ul>
+          <li>Chat with the AI coach, including voice replies</li>
+          <li>Personal diet chart built from the intake and reports</li>
+          <li>Meal-photo checks with calories, protein and swaps</li>
+          <li>Test-report reading against WHO ranges</li>
+          <li>Daily weigh-in coaching and gain checklist</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. Paywall mockups -->
+  <section class="slide">
+    <div class="brand">Gluvanta <span>· pricing</span></div>
+    <div class="kicker">In the app</div>
+    <h2 style="margin-bottom:.5em">The Coach tab, before and after the trial</h2>
+    <div class="phones grow">
+      <div class="phone-wrap">
+        <div class="phone"><div class="screen">
+          <div class="statusbar"><span>9:41</span><span>●●● 5G</span></div>
+          <div class="pw">
+            <h4>Gluvanta Premium</h4>
+            <div class="state">Free trial: 6 of 15 days left. Subscribe any time.</div>
+            <div class="pcard"><div><b>Weekly</b><span>₹99 / week</span></div><div class="btn">Choose</div></div>
+            <div class="pcard"><div><b>Monthly</b><span>₹299 / month</span></div><div class="btn">Choose</div></div>
+            <div class="pcard"><div><b>Annual</b><span>₹1,999 / year</span></div><div class="btn">Choose</div></div>
+            <div class="yoga"><b>Free yoga, always 🧘</b><span class="muted">A few minutes of yoga eases stress and helps sleep.</span><div class="chips"><span>Yoga</span><span>Yoga nidra</span></div></div>
+          </div>
+          <div class="nav"><span class="on">Coach</span><span>Progress</span><span>Today</span><span>Settings</span></div>
+        </div></div>
+        <div class="phone-label">During trial (proposed)</div>
+      </div>
+      <div class="phone-wrap">
+        <div class="phone"><div class="screen">
+          <div class="statusbar"><span>9:41</span><span>●●● 5G</span></div>
+          <div class="pw">
+            <h4>Gluvanta Premium</h4>
+            <div class="state exp">Your 15-day free trial has ended. Subscribe to keep using the AI coach.</div>
+            <div class="pcard"><div><b>Weekly</b><span>₹99 / week</span></div><div class="btn">Choose</div></div>
+            <div class="pcard"><div><b>Monthly</b><span>₹299 / month</span></div><div class="btn">Choose</div></div>
+            <div class="pcard"><div><b>Annual</b><span>₹1,999 / year</span></div><div class="btn">Choose</div></div>
+            <div class="yoga"><b>Free yoga, always 🧘</b><span class="muted">A few minutes of yoga eases stress and helps sleep.</span><div class="chips"><span>Yoga</span><span>Yoga nidra</span></div></div>
+          </div>
+          <div class="nav"><span class="on">Coach</span><span>Progress</span><span>Today</span><span>Settings</span></div>
+        </div></div>
+        <div class="phone-label">Day 16, trial over</div>
+      </div>
+      <div class="callouts">
+        <div class="callout"><b>Same screen, two states</b>The text changes from a countdown to "trial has ended".</div>
+        <div class="callout"><b>Only the coach is locked</b>Progress, Today and Settings stay open, so members keep their history.</div>
+        <div class="callout"><b>Yoga stays free</b>Free value on the paywall itself keeps lapsed users coming back.</div>
+        <div class="callout small muted" style="border-color:var(--outline)">Mockup of the current paywall. Today it appears only once the trial ends; the left screen needs a "See plans" link to show during the trial.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6. Status -->
+  <section class="slide">
+    <div class="brand">Gluvanta <span>· pricing</span></div>
+    <div class="kicker">Where the build is</div>
+    <h2>What's in place, and what's left before charging</h2>
+    <div class="status">
+      <div>
+        <h3><span class="dot" style="background:var(--green)"></span>Built and tested</h3>
+        <ul>
+          <li>15-day trial that starts on first launch<small>Unit-tested: countdown, expiry, paid plan overrides expired trial</small></li>
+          <li>Paywall screen with three plans<small>Locks only the Coach tab once the trial ends</small></li>
+          <li>Always-free yoga card<small>On the paywall and the Today tab</small></li>
+          <li>Shared AI relay with daily limits<small>No API key in the app; 60 requests per phone, 400 in total a day</small></li>
+        </ul>
+      </div>
+      <div>
+        <h3><span class="dot" style="background:var(--amber)"></span>Needed before real payments</h3>
+        <ul>
+          <li>Google Play Billing in the app<small>"Choose" shows a placeholder message today</small></li>
+          <li>Subscription products in Play Console<small>Weekly, monthly and annual, with the final prices</small></li>
+          <li>Purchase check on the relay<small>So only paying or trial users can use the AI, not anyone with the relay address</small></li>
+          <li>Trial that survives reinstalling<small>Today the trial is stored on the phone, so reinstalling resets it</small></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7. Next steps -->
+  <section class="slide">
+    <div class="brand">Gluvanta <span>· pricing</span></div>
+    <div class="kicker">Next steps</div>
+    <h2>Getting to the first paying member</h2>
+    <ol class="steps">
+      <li><div>Agree final prices and the trial length with the client<span>The current ₹99 / ₹299 / ₹1,999 and 15 days are placeholders.</span></div></li>
+      <li><div>Set up the client's Google Play developer account<span>Payments profile, tax details, and the closed test of at least 12 testers for 14 days.</span></div></li>
+      <li><div>Create the three subscriptions in Play Console and add Play Billing to the app<span>Including a free-trial offer, so Google handles the trial too.</span></div></li>
+      <li><div>Verify purchases on the relay and move to a paid Gemini key<span>Protects the AI budget and keeps users' data out of Google's free-tier training.</span></div></li>
+      <li><div>Launch to the closed test group and measure<span>Trial-to-paid conversion (2–5% is typical), day-7 retention, AI cost per active user.</span></div></li>
+    </ol>
+  </section>
+
+</div>
+<div class="hint">← → to move · P to print / save as PDF</div>
+<script>
+  const slides = [...document.querySelectorAll('.slide')];
+  let i = Math.max(0, Math.min(slides.length - 1, (parseInt(location.hash.slice(1)) || 1) - 1));
+  const show = n => { i = Math.max(0, Math.min(slides.length - 1, n)); slides.forEach((s, k) => s.classList.toggle('active', k === i)); history.replaceState(null, '', '#' + (i + 1)); };
+  document.addEventListener('keydown', e => {
+    if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); show(i + 1); }
+    if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); show(i - 1); }
+    if (e.key === 'Home') show(0);
+    if (e.key === 'End') show(slides.length - 1);
+    if (e.key.toLowerCase() === 'p') window.print();
+  });
+  document.addEventListener('click', e => { if (e.target.closest('.slide')) show(e.clientX > innerWidth / 2 ? i + 1 : i - 1); });
+  show(i);
+</script>
+</body>
+</html>

@@ -11,11 +11,11 @@ val signing = Properties().apply {
 }
 
 android {
-    namespace = "com.healthcoach.ircoach"
+    namespace = "com.gluvanta.app"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
-        applicationId = "com.healthcoach.ircoach"
+        applicationId = "com.gluvanta.app"
         minSdk = 28
         targetSdk = 36
         versionCode = 9

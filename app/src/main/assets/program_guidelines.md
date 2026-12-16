@@ -1,4 +1,4 @@
-# Wellness Atlas — Plant-Based Insulin Resistance (IR) Programs: coaching guidelines
+# Gluvanta — Plant-Based Insulin Resistance (IR) Programs: coaching guidelines
 
 Sources: the public pages of
 - "WA Plant Based I.R. Guided Program: Pro" (4 months) — https://engage.thewellnessatlas.com/courses/WA-IR-Guided-Program-uSez3rqbWNeifnrD6-62ee00420cf2e955fb5883c1

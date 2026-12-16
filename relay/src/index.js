@@ -1,4 +1,4 @@
-// IR Coach relay: the app sends Gemini Interactions requests here; this Worker checks them,
+// Gluvanta relay: the app sends Gemini Interactions requests here; this Worker checks them,
 // enforces daily limits, adds the secret API key and forwards them to Google.
 
 const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/interactions";

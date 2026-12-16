@@ -1,6 +1,6 @@
 <resources>
     <!-- White window behind Compose so there's no grey flash on launch. -->
-    <style name="Theme.IRCoach" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Theme.Gluvanta" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@android:color/white</item>
         <item name="android:colorAccent">#2E7D4F</item>
     </style>
