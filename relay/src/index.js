@@ -5,6 +5,10 @@ const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/interaction
 const API_REVISION = "2026-05-20";
 const MODELS = new Set(["gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.8-flash-lite-tts"]);
 const MAX_BYTES = 3_000_000; // one downscaled meal photo is well under 1 MB
+// gemini-4-hydrogen on the free tier can take 90s+ per reply, past the app's timeout, so the
+// coach looked like it never answered. Give it SLOW_MS, then retry on the fast model.
+const FALLBACK_MODEL = "gemini-3.5-flash-lite";
+const NO_FALLBACK = new Set([FALLBACK_MODEL, "gemini-3.8-flash-lite-tts"]);
 
 const json = (obj, status = 200) =>
   new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json" } });
@@ -61,19 +65,33 @@ export default {
       if (body[k] !== undefined) clean[k] = body[k];
     }
 
-    let upstream;
-    try {
-      upstream = await fetch(GEMINI_URL, {
+    const ask = (model, timeoutMs) =>
+      fetch(GEMINI_URL, {
         method: "POST",
         headers: {
           "content-type": "application/json",
           "x-goog-api-key": env.GEMINI_KEY,
           "api-revision": API_REVISION,
         },
-        body: JSON.stringify(clean),
+        body: JSON.stringify({ ...clean, model }),
+        signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
       });
-    } catch {
-      return fail(502, "Couldn't reach Gemini");
+
+    let upstream;
+    if (!NO_FALLBACK.has(clean.model)) {
+      try {
+        upstream = await ask(clean.model, Number(env.SLOW_MS || 25000));
+      } catch {
+        upstream = null; // too slow or unreachable; try the fast model below
+      }
+      if (upstream && (upstream.status === 500 || upstream.status === 503)) upstream = null;
+    }
+    if (!upstream) {
+      try {
+        upstream = await ask(NO_FALLBACK.has(clean.model) ? clean.model : FALLBACK_MODEL);
+      } catch {
+        return fail(502, "Couldn't reach Gemini");
+      }
     }
     // Don't pass Google's auth errors through verbatim; they're about the relay's key, not the user.
     if (upstream.status === 401 || upstream.status === 403) return fail(502, "The relay's Gemini key was rejected");

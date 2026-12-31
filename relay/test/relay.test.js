@@ -63,3 +63,25 @@ test("hides upstream auth errors", async () => {
   upstreamStatus = 403;
   assert.equal((await call(ok)).status, 502);
 });
+
+test("falls back to the fast model when the default model is too slow", async () => {
+  globalThis.fetch = async (url, init) => {
+    const model = JSON.parse(init.body).model;
+    sent.push(model);
+    if (model === "gemini-4-hydrogen") {
+      return new Promise((_, reject) =>
+        init.signal.addEventListener("abort", () => reject(new DOMException("timeout", "TimeoutError"))));
+    }
+    return new Response('{"steps":[]}', { status: 200 });
+  };
+  const r = await worker.fetch(
+    new Request("https://relay.test/v1/interactions", {
+      method: "POST",
+      body: JSON.stringify({ ...ok, model: "gemini-4-hydrogen" }),
+    }),
+    { ...env(), SLOW_MS: "20" },
+    ctx,
+  );
+  assert.equal(r.status, 200);
+  assert.deepEqual(sent, ["gemini-4-hydrogen", "gemini-3.5-flash-lite"]);
+});
